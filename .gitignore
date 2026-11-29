@@ -35,3 +35,10 @@ Thumbs.db
 .vscode/
 .idea/
 .env
+
+# Study 2 app: local databases and exports (never commit participant data)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+exports/
