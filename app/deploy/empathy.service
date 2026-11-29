@@ -1,0 +1,15 @@
+# /etc/systemd/system/empathy.service
+[Unit]
+Description=EMPATHY Study 2 API (FastAPI/uvicorn)
+After=network.target
+
+[Service]
+User=azureuser
+WorkingDirectory=/home/azureuser/empathy_music_recommender/app/backend
+EnvironmentFile=/etc/empathy.env
+ExecStart=/home/azureuser/empathy_music_recommender/app/backend/.venv/bin/uvicorn empathy_app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

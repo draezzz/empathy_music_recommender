@@ -1,0 +1,73 @@
+{
+  "_comment": "Study 2 settings. Edit wording and thresholds here; no code change needed. Bump consent_version whenever the consent text changes.",
+  "consent_version": "v1-2026-11",
+  "conditions": ["A", "B", "C"],
+  "latin_square": [["A", "B", "C"], ["B", "C", "A"], ["C", "A", "B"]],
+  "session_minutes_target": 13,
+  "session_minutes_min": 10,
+  "fit_probe_every_n_tracks": 4,
+  "onboarding_n_tracks": 20,
+  "onboarding_preview_sec": 20,
+  "up_next_length": 5,
+  "mood_chip_conditions": ["C"],
+  "late_night_hours": [22, 23, 0, 1, 2, 3, 4],
+
+  "need_states": {
+    "wind_down": {"label": "Wind down / relax", "target": {"energy": [0.0, 0.4], "acousticness": [0.5, 1.0], "tempo": [60, 105], "valence": [0.2, 0.7]}},
+    "focus":     {"label": "Focus / concentrate", "target": {"energy": [0.25, 0.6], "instrumentalness": [0.6, 1.0], "speechiness": [0.0, 0.1], "valence": [0.3, 0.7]}},
+    "energize":  {"label": "Energize / lift my mood", "target": {"energy": [0.65, 1.0], "valence": [0.55, 1.0], "danceability": [0.55, 1.0], "tempo": [110, 180]}},
+    "no_change": {"label": "Keep it as it is", "target": {}}
+  },
+
+  "ranking": {
+    "lambda_state": 0.6,
+    "mmr_lambda": 0.8,
+    "knn_k": 10,
+    "skip_penalty": 0.25,
+    "skip_penalty_decay": 0.6,
+    "state_decay": 0.7,
+    "completed_played_pct": 80
+  },
+
+  "inference": {
+    "_comment": "Rules-based seed for Condition B (Phase 5 tunes these). Direction of change is taken from what the user skipped and from volume moves.",
+    "volume_drop_delta": -0.15,
+    "volume_raise_delta": 0.15,
+    "skipped_energy_high": 0.6,
+    "skipped_energy_low": 0.4
+  },
+
+  "pre_session": {
+    "need_question": "What kind of music would help you right now?",
+    "activity_question": "What are you doing right now?",
+    "activities": ["Studying / working", "Commuting", "Winding down", "Exercising", "Chores", "Other"]
+  },
+
+  "fit_probe": {
+    "question": "How well does the current music fit what you need right now?",
+    "low": "Not at all",
+    "high": "Perfectly"
+  },
+
+  "post_session": {
+    "_comment": "Adapted from ResQue (Pu et al., 2011) and Knijnenburg et al. (2012). Final wording to be confirmed in Phase 7.3.",
+    "scale": {"min": 1, "max": 5, "low": "Strongly disagree", "high": "Strongly agree"},
+    "items": [
+      {"id": "fit_overall",   "dv": "fit",          "text": "The songs fit what I needed during this session."},
+      {"id": "empathy_1",     "dv": "empathy",      "text": "The app seemed to understand how I was feeling."},
+      {"id": "empathy_2",     "dv": "empathy",      "text": "The music adjusted to my state in a way that felt considerate."},
+      {"id": "satisfaction",  "dv": "satisfaction", "text": "Overall, I am satisfied with the music I got."},
+      {"id": "effort",        "dv": "effort",       "text": "I had to put in a lot of effort to get suitable music.", "reverse": true},
+      {"id": "continue",      "dv": "willingness",  "text": "I would keep listening with this app in a similar moment."}
+    ],
+    "open_question": "Anything that felt especially right or wrong about the music? (optional)"
+  },
+
+  "consent_text": [
+    "This study is part of a research project on music recommendations that respond to how you feel. You will listen to music for about 12-15 minutes per session and answer short questions before, during and after each session.",
+    "What we record: the songs you play, when you press play, pause, next or seek, your in-browser volume setting, the time of day, and your answers. We do not record your name, email, microphone, location, or anything outside this page.",
+    "You are identified only by a random participant ID shown on the next screen. Write it down if you want to withdraw later; we cannot link it to you otherwise.",
+    "Taking part is voluntary. You can stop at any time by closing the page, and you can ask for your data to be deleted by sending us your participant ID.",
+    "Music is from the Free Music Archive under Creative Commons licenses. Artist and license are shown for every track."
+  ]
+}

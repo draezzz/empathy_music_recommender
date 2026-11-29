@@ -1,0 +1,20 @@
+# Study 2 prototype backend (tested on Python 3.14; 3.10+ should work)
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+SQLAlchemy==2.1.9
+pydantic==2.14.4
+numpy==2.5.5
+
+# Optional: load mismatch_detection/outputs/models/lgbm_study1.joblib for Condition B trigger confidence.
+# Without these the app falls back to the Study 1 empirical rates (see /health).
+lightgbm==4.7.0
+scikit-learn==1.9.1
+pandas==3.1.1
+joblib==1.6.0
+
+# Optional: MySQL instead of SQLite (DATABASE_URL=mysql+pymysql://...)
+# PyMySQL
+
+# Tests
+pytest==9.2.0
+httpx==0.29.0
