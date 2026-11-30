@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from . import config
@@ -36,3 +36,19 @@ def get_db():
 def init_db():
     from . import models  # noqa: F401  (registers tables)
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+# Columns added after the first deployment. create_all() does not alter existing tables, so add them here.
+# (table, column, SQL type + default) — append only, never remove.
+_MIGRATIONS = [
+    ("users", "baseline_by_context", "TEXT"),   # NULL is read as {}
+]
+
+
+def _add_missing_columns():
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, col, ddl in _MIGRATIONS:
+            if col not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))

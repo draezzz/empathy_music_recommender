@@ -42,3 +42,7 @@ Thumbs.db
 *.db-shm
 *.sqlite
 exports/
+
+# Study 2 analysis: trained models and anything derived from simulated data
+analysis/outputs/**/*.joblib
+analysis/outputs/SIMULATED_*/

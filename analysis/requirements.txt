@@ -1,0 +1,8 @@
+# Study 2 analysis (same pins as app/backend/requirements.txt; that venv already has these)
+numpy==2.5.5
+pandas==3.1.1
+scikit-learn==1.9.1
+lightgbm==4.7.0
+joblib==1.6.0
+SQLAlchemy==2.1.9     # train_need_state.py replays the Condition B rules from app/backend
+fastapi==0.165.0

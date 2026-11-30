@@ -139,9 +139,25 @@ Notes for Methods:
 - `need_states.*.target` are the Echonest ranges per need state (checklist 5.5).
 - `ranking.lambda_state` is λ in `score = λ·fit + (1−λ)·taste` (5.6). `mmr_lambda` sets variety. `skip_penalty` and `skip_penalty_decay` set the soft decaying skip penalty (B). `state_decay` sets how long a B trigger keeps steering.
 - `inference.*` holds the B direction rules (volume deltas, skipped-energy cut-offs). Trigger thresholds come from `mismatch_detection/outputs/study2_seed_config.json`.
+- `baseline.*` holds the per-participant skip baseline (5.9): EMA after every session with ≥ 3 plays, kept overall and per time of day (morning / afternoon / evening / night). The baseline used for the z-score is the time-of-day value shrunk toward the overall one (`shrinkage_k`), so one odd night session barely moves it.
 - `session_minutes_*`, `fit_probe_every_n_tracks`, `onboarding_n_tracks`, `mood_chip_conditions`, and the question wording. Bump `consent_version` whenever the consent text changes.
 
-The B direction rules are a first, explainable heuristic. They are not a trained need-state model yet (checklist 5.4 / 6.4). Every decision is logged with its inputs, so a model can be fit on pilot data and compared offline.
+The B direction rules are a first, explainable heuristic. They are not a trained need-state model yet (checklist 5.4 / 6.4). Every decision is logged with its inputs, so a model can be fit on pilot data and compared offline with [analysis/train_need_state.py](../analysis/train_need_state.py).
+
+### Before the pilot: check the target ranges against the real pool (5.5)
+
+On the VM, as `azureuser`:
+
+```bash
+cd ~/empathy_music_recommender/app/backend
+.venv/bin/python scripts/check_pool_coverage.py ~/data/pool_final.csv
+```
+
+For each need state it reports how many of the ~2,000 tracks fit well, which descriptor range is the bottleneck, and how much the states overlap. If a state is flagged `LOW`, widen the named range in `study_config.json`, re-run, then `sudo systemctl restart empathy`.
+
+### After the pilot
+
+See [analysis/README.md](../analysis/README.md): export → `prepare_study2.py` → `train_need_state.py`. These check whether the Study 1 trigger holds on live data (6.3) and whether a trained need-state model beats the rules (6.4).
 
 ## Licenses / credits used by the app
 
