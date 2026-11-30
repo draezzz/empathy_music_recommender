@@ -1,4 +1,6 @@
-# Study 2 prototype (Phase 4)
+# Attune: Study 2 prototype (Phase 4)
+
+Participants see the app as **Attune** (logo: `frontend/img/logo-mark.svg` white mark, `frontend/img/app-icon.svg` icon/favicon); EMPATHY remains the project name.
 
 A music player web app for the within-subject study. Each participant goes through **consent → anonymous ID → onboarding ratings → 3 listening sessions** (one per condition, Latin-square order). Each session runs **pre-session self-report → ~13 min of listening with fit probes every 4 tracks → post-session questionnaire**.
 

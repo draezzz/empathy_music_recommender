@@ -1,17 +1,21 @@
-// EMPATHY Study 2 participant app.
+// Attune: the EMPATHY Study 2 participant app.
 // Flow: consent -> participant ID -> onboarding ratings -> [pre-session -> listening (+ fit probes) -> post-session] x 3
+// The UI is identical across conditions A/B/C except the mood chip (C only), so the condition is not revealed.
 import { api, localHour, tzOffsetMin } from "./api.js";
 import { logger } from "./logger.js";
 import { Player } from "./player.js";
+import { NEED_ICONS, artStyle, icon, shell } from "./ui.js";
 
 const $app = document.getElementById("app");
 const player = new Player(document.getElementById("audio"));
 const params = new URLSearchParams(location.search);
 const PILOT = params.get("pilot") === "1";
 const UID_KEY = "empathy_uid";
+const RING = 2 * Math.PI * 40;
+const BRAND = `<span class="logo-mark"><img src="img/logo-mark.svg" alt=""></span>`;
 
 const st = {
-  cfg: null, userId: null, session: null, play: null, upNext: [],
+  cfg: null, userId: null, status: null, session: null, play: null,
   listenedDone: 0, busy: false, errors: 0, probeTimer: null, chip: null, ending: false,
 };
 
@@ -20,8 +24,32 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (sec) => { sec = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
 const qs = (sel, root = $app) => root.querySelector(sel);
 const qsa = (sel, root = $app) => [...root.querySelectorAll(sel)];
+const art = (id, cls = "art") => `<div class="${cls}" style="${artStyle(id)}"></div>`;
 
-function render(html) { $app.innerHTML = html; window.scrollTo(0, 0); }
+function render(html) { $app.innerHTML = `<div class="view">${html}</div>`; window.scrollTo(0, 0); }
+
+function musicUnlocked() {
+  const s = st.status;
+  return !!s && s.sessions_done >= s.sessions_total;    // same rule for pilots; they preview via the Home link
+}
+
+/** Update sidebar / tab bar / top bar. mode: hidden | locked | free */
+function frame(active, mode, title) {
+  shell({
+    active, mode, title, userId: mode === "hidden" ? null : st.userId, musicUnlocked: musicUnlocked(),
+    onNav: (id, locked) => {
+      if (locked) {
+        if (mode === "locked") return toast("Please finish this step first.");
+        if (id === "music") return toast("Unlocks after your last session 🎁");
+        return;
+      }
+      if (id === active) return;
+      if (id === "home") routeUser();
+      else if (id === "music") viewDone();
+      else if (id === "about") viewAbout();
+    },
+  });
+}
 
 function showError(msg, retry) {
   const box = document.createElement("div");
@@ -33,10 +61,11 @@ function showError(msg, retry) {
     b.onclick = () => { box.remove(); retry(); };
     box.append(b);
   }
-  $app.prepend(box);
+  (qs(".view") || $app).prepend(box);
 }
 
 function toast(msg) {
+  document.querySelectorAll(".toast").forEach((t) => t.remove());
   const t = document.createElement("div");
   t.className = "toast"; t.textContent = msg;
   document.body.append(t);
@@ -48,7 +77,7 @@ function vaGrid(name) {
   const wrap = document.createElement("div");
   wrap.className = "va";
   wrap.innerHTML = `
-    <div class="va-label top">Energetic / tense</div>
+    <div class="va-label">⚡ Energetic / tense</div>
     <div class="va-row">
       <div class="va-label side">Unpleasant</div>
       <div class="va-grid" tabindex="0" role="slider" aria-label="${esc(name)}: tap where you are right now">
@@ -56,7 +85,7 @@ function vaGrid(name) {
       </div>
       <div class="va-label side">Pleasant</div>
     </div>
-    <div class="va-label">Calm / sleepy</div>`;
+    <div class="va-label">🌙 Calm / sleepy</div>`;
   const grid = wrap.querySelector(".va-grid"), dot = wrap.querySelector(".va-dot");
   let val = null;
   const set = (v, a) => {
@@ -80,15 +109,35 @@ function vaGrid(name) {
   return { el: wrap, value: () => val && { valence: +val.valence.toFixed(3), arousal: +val.arousal.toFixed(3) } };
 }
 
-function needOptions(name, selected) {
-  return Object.entries(st.cfg.need_states).map(([k, label]) => `
-    <label class="choice"><input type="radio" name="${name}" value="${k}" ${k === selected ? "checked" : ""}><span>${esc(label)}</span></label>`).join("");
+function needOptions(name) {
+  return `<div class="need-tiles">${Object.entries(st.cfg.need_states).map(([k, label]) => `
+    <label class="choice"><input type="radio" name="${name}" value="${k}">
+      <span class="need-tile"><span class="emo">${NEED_ICONS[k] || "🎵"}</span><b>${esc(label)}</b></span></label>`).join("")}</div>`;
+}
+
+const qLabel = (n, text) => `<div class="q-label"><span class="q-step">${n}</span><h3>${esc(text)}</h3></div>`;
+
+/** Track tile for onboarding and "Your music". */
+function tile(t, extra = "") {
+  return `
+    <div class="tile" data-id="${t.track_id}">
+      <div class="art-wrap">${art(t.track_id)}
+        <button class="play-fab" data-id="${t.track_id}" data-src="${esc(t.audio_url)}" aria-label="Preview ${esc(t.title)}">${icon("play")}</button>
+      </div>
+      <div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>
+        <div class="sub">${esc(t.artist)}${t.genre ? " · " + esc(t.genre) : ""}</div></div>
+      ${extra}
+    </div>`;
 }
 
 // ---------------------------------------------------------------- boot
 async function boot() {
   try { st.cfg = await api("/api/config"); }
-  catch (e) { render(`<div class="card"><h1>Cannot reach the study server</h1><p>${esc(e.message)}</p></div>`); return; }
+  catch (e) {
+    frame(null, "hidden", "");
+    render(`<div class="card id-card center"><h2>Cannot reach the study server</h2><p class="muted">${esc(e.message)}</p></div>`);
+    return;
+  }
   st.userId = localStorage.getItem(UID_KEY);
   if (!st.userId) return viewConsent();
   await routeUser();
@@ -101,6 +150,7 @@ async function routeUser() {
     if (e.status === 404) { localStorage.removeItem(UID_KEY); st.userId = null; return viewConsent("That participant ID was not found."); }
     return showError(e.message, routeUser);
   }
+  st.status = s;
   logger.setContext({ user_id: st.userId, session_id: null, condition: null, track_id: null, queue_position: null });
   if (!s.onboarding_done) return viewOnboarding();
   if (s.open_session && s.open_session.status === "post") {
@@ -114,18 +164,27 @@ async function routeUser() {
 
 // ---------------------------------------------------------------- consent + ID
 function viewConsent(note) {
+  frame(null, "hidden", "");
   render(`
-    <div class="card">
-      <h1>What kind of music would help you right now?</h1>
-      <p class="muted">A study on music recommendations that respond to how you feel.</p>
-      ${note ? `<p class="error-inline">${esc(note)}</p>` : ""}
-      ${PILOT ? `<p class="pill">Pilot mode</p>` : ""}
-      <div class="consent">${st.cfg.consent_text.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
-      <label class="check"><input type="checkbox" id="agree"> I am 18 or older, I have read the information above, and I agree to take part.</label>
-      <button class="btn primary" id="go" disabled>I agree, start</button>
-      <details class="returning"><summary>I already have a participant ID</summary>
-        <div class="row"><input id="pid" placeholder="P-XXXXXX" autocomplete="off" maxlength="8"><button class="btn" id="resume">Continue</button></div>
-      </details>
+    <div class="card split">
+      <section class="hero">
+        <div class="brand-row">${BRAND}<span>attune</span></div>
+        <div class="stack">${art(11)}${art(23)}${art(37)}</div>
+        <span class="eyebrow">Research study · 3 short sessions</span>
+        <h1>What kind of music would help you right now?</h1>
+        <p>A study on music recommendations that respond to how you feel.</p>
+        ${PILOT ? `<span class="pill warn">Pilot mode</span>` : ""}
+      </section>
+      <div class="pane">
+        <h2>Before you join</h2>
+        ${note ? `<p class="error-inline">${esc(note)}</p>` : ""}
+        <div class="consent">${st.cfg.consent_text.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+        <label class="check"><input type="checkbox" id="agree"> I am 18 or older, I have read the information above, and I agree to take part.</label>
+        <button class="btn primary block" id="go" disabled>I agree, let's start ${icon("arrow")}</button>
+        <details class="returning"><summary>I already have a participant ID</summary>
+          <div class="row"><input id="pid" placeholder="P-XXXXXX" autocomplete="off" maxlength="8"><button class="btn" id="resume">Continue</button></div>
+        </details>
+      </div>
     </div>`);
   qs("#agree").onchange = (e) => (qs("#go").disabled = !e.target.checked);
   qs("#go").onclick = async () => {
@@ -147,70 +206,76 @@ function viewConsent(note) {
 }
 
 function viewId() {
+  frame(null, "hidden", "");
   render(`
-    <div class="card center">
-      <h2>Your participant ID</h2>
-      <div class="pid">${esc(st.userId)}</div>
-      <p>Please write this down. You need it to continue on another device or to ask us to delete your data.
-         It is not linked to your name or email.</p>
-      <button class="btn primary" id="ok">I've noted it</button>
+    <div class="card id-card center">
+      <div class="brand-row">${BRAND}<span>attune</span></div>
+      <span class="dim">Your participant ID</span>
+      <div class="pid-big grad-text">${esc(st.userId)}</div>
+      <p class="muted">Please write this down. You need it to continue on another device or to ask us to delete
+         your data. It is not linked to your name or email.</p>
+      <button class="btn primary block" id="ok">I've noted it ${icon("arrow")}</button>
     </div>`);
   qs("#ok").onclick = viewOnboarding;
 }
 
 // ---------------------------------------------------------------- onboarding ratings
 async function viewOnboarding() {
+  frame("home", "locked", "Build your taste profile");
   let data;
   try { data = await api(`/api/users/${st.userId}/onboarding`); } catch (e) { return showError(e.message, viewOnboarding); }
   const ratings = new Map(), listened = new Map();
   const preview = new Audio();
   let current = null, started = 0, stopTimer = null;
+  const n = data.tracks.length;
 
   const stopPreview = () => {
     if (current !== null) listened.set(current, (listened.get(current) || 0) + (performance.now() - started) / 1000);
     preview.pause(); clearTimeout(stopTimer);
-    qsa(".preview").forEach((b) => (b.textContent = "▶ Preview"));
+    qsa(".play-fab").forEach((b) => { b.innerHTML = icon("play"); b.classList.remove("playing"); });
     current = null;
   };
 
   render(`
-    <div class="card">
-      <h2>Tell us what you like</h2>
-      <p>Listen to a short preview if you want, then mark each track as <b>like</b> or <b>not for me</b>.
-         This builds your starting taste profile.</p>
-      <p class="progress-text"><span id="count">0</span> / ${data.tracks.length} rated</p>
-      <div class="rate-list">
-        ${data.tracks.map((t) => `
-          <div class="rate-item" data-id="${t.track_id}">
-            <button class="btn small preview" data-id="${t.track_id}">▶ Preview</button>
-            <div class="meta"><div class="title">${esc(t.title)}</div><div class="muted">${esc(t.artist)}${t.genre ? " · " + esc(t.genre) : ""}</div></div>
-            <div class="rate-btns">
-              <button class="btn small like" data-v="1" aria-label="Like">👍</button>
-              <button class="btn small dislike" data-v="-1" aria-label="Not for me">👎</button>
-            </div>
-          </div>`).join("")}
-      </div>
-      <button class="btn primary" id="done" disabled>Continue</button>
+    <section class="hero">
+      <span class="eyebrow">Step 1 · Your taste</span>
+      <h1>Tell us what you like</h1>
+      <p>Tap ▶ for a short preview, then mark each track <b>Like</b> or <b>Not for me</b>. This sets your starting taste profile.</p>
+    </section>
+    <div class="tiles">
+      ${data.tracks.map((t) => tile(t, `
+        <div class="rate-btns">
+          <button class="btn like" data-v="1" aria-label="Like">${icon("heart")} Like</button>
+          <button class="btn dislike" data-v="-1" aria-label="Not for me">${icon("x")} Nope</button>
+        </div>`)).join("")}
+    </div>
+    <div class="sticky-bar">
+      <span><b id="count">0</b> / ${n}</span>
+      <div class="progress"><div id="prog"></div></div>
+      <button class="btn primary" id="done" disabled>Continue ${icon("arrow")}</button>
     </div>`);
 
-  qsa(".preview").forEach((b) => (b.onclick = () => {
-    const id = +b.dataset.id, t = data.tracks.find((x) => x.track_id === id);
+  qsa(".play-fab").forEach((b) => (b.onclick = () => {
+    const id = +b.dataset.id;
     if (current === id) { stopPreview(); return; }
     stopPreview();
     current = id; started = performance.now();
-    preview.src = t.audio_url;
+    preview.src = b.dataset.src;
     preview.onloadedmetadata = () => { preview.currentTime = Math.min(preview.duration * 0.3, Math.max(0, preview.duration - data.preview_sec)); };
     preview.play().catch(() => {});
-    b.textContent = "■ Stop";
+    b.innerHTML = icon("pause"); b.classList.add("playing");
     logger.log("onboarding_preview", { track_id: id });
     stopTimer = setTimeout(stopPreview, data.preview_sec * 1000);
   }));
   qsa(".rate-btns .btn").forEach((b) => (b.onclick = () => {
-    const item = b.closest(".rate-item"), id = +item.dataset.id;
-    ratings.set(id, +b.dataset.v);
+    const item = b.closest(".tile"), id = +item.dataset.id, v = +b.dataset.v;
+    ratings.set(id, v);
     item.querySelectorAll(".rate-btns .btn").forEach((x) => x.classList.toggle("on", x === b));
+    item.classList.toggle("rated-like", v > 0);
+    item.classList.toggle("rated-dislike", v < 0);
     qs("#count").textContent = ratings.size;
-    qs("#done").disabled = ratings.size < data.tracks.length;
+    qs("#prog").style.width = `${(100 * ratings.size) / n}%`;
+    qs("#done").disabled = ratings.size < n;
   }));
   qs("#done").onclick = async () => {
     stopPreview();
@@ -224,24 +289,44 @@ async function viewOnboarding() {
   };
 }
 
-// ---------------------------------------------------------------- home / done
+// ---------------------------------------------------------------- home
 function viewHome(s) {
-  const n = s.sessions_done + 1;
+  frame("home", "free", "Home");
+  const done = s.sessions_done, total = s.sessions_total, n = Math.min(done + 1, total);
+  const allDone = done >= total;
+  const mins = st.cfg.session_minutes_target;
+  const sessions = Array.from({ length: total }, (_, i) => {
+    const cls = i < done ? "done" : i === done ? "next" : "later";
+    const label = i < done ? "Completed" : i === done ? "Up next" : "Later";
+    return `<div class="card sess-card ${cls}"><div class="sess-num">${i < done ? icon("check") : i + 1}</div>
+      <div><h3>Session ${i + 1}</h3><div class="dim">${label}</div></div></div>`;
+  }).join("");
+
   render(`
-    <div class="card">
-      <p class="muted">Participant ${esc(st.userId)}</p>
-      <h2>Listening session ${Math.min(n, s.sessions_total)} of ${s.sessions_total}</h2>
-      <ul class="steps">
-        <li>Start it at a moment when you would normally listen to music: studying, commuting, winding down…</li>
-        <li>Keep doing what you are doing. Use the player like any music app: pause, skip, change the volume.</li>
-        <li>The session lasts about <b>${st.cfg.session_minutes_target} minutes</b>. We'll ask a quick question every few songs.</li>
-        ${s.sessions_done > 0 ? "<li>If you can, do each session at a different moment or on a different day.</li>" : ""}
-      </ul>
-      ${PILOT ? `<label class="pilot-pick">Pilot: condition <select id="cond"><option value="">assigned</option><option>A</option><option>B</option><option>C</option></select></label>` : ""}
-      <button class="btn primary" id="start">Start session</button>
-      ${PILOT && s.sessions_done > 0 ? `<button class="link" id="enddemo">Pilot: preview the end-of-study screen</button>` : ""}
-    </div>`);
-  if (qs("#enddemo")) qs("#enddemo").onclick = viewDone;
+    <section class="hero">
+      <span class="eyebrow">${allDone ? "Pilot · extra session" : `Session ${n} of ${total}`}</span>
+      <h1>${done === 0 ? "Ready for your first listening session?" : "Ready for your next listening session?"}</h1>
+      <p>Start when you'd normally have music on: studying, commuting, winding down. Keep doing your thing; we'll handle the music.</p>
+      <div class="hero-actions">
+        <button class="btn white" id="start">${icon("play")} Start session</button>
+        <span class="pill">${icon("clock")} about ${mins} min</span>
+      </div>
+      <div class="hero-art">${art(101)}${art(202)}</div>
+    </section>
+    <div class="grid-3">${sessions}</div>
+    <section class="card">
+      <div class="card-h"><h3>How it works</h3></div>
+      <div class="grid-3">
+        <div class="tip"><span class="ic-box">${icon("listen")}</span><div><b>Use it like any music app</b><p class="dim">Pause, skip, replay or change the volume whenever you like.</p></div></div>
+        <div class="tip"><span class="ic-box">${icon("sliders")}</span><div><b>Quick check-ins</b><p class="dim">A one-tap 1–5 question every few songs, plus short questions before and after.</p></div></div>
+        <div class="tip"><span class="ic-box">${icon("clock")}</span><div><b>Different moments</b><p class="dim">${done > 0 ? "If you can, do this session at a different time or day than the last one." : "Each session works best at a real listening moment of your day."}</p></div></div>
+      </div>
+    </section>
+    ${PILOT ? `<section class="card pilot-card"><span class="pill warn">Pilot</span>
+        <label>Condition <select id="cond"><option value="">assigned</option><option>A</option><option>B</option><option>C</option></select></label>
+        ${done > 0 ? `<button class="link" id="enddemo">Preview the end-of-study screen</button>` : ""}</section>` : ""}`);
+
+  if (qs("#enddemo")) qs("#enddemo").onclick = () => viewDone(true);
   qs("#start").onclick = async () => {
     qs("#start").disabled = true;
     try {
@@ -255,71 +340,94 @@ function viewHome(s) {
   };
 }
 
-async function viewDone() {
-  logger.setContext({ session_id: null, condition: null, track_id: null, queue_position: null });
+// ---------------------------------------------------------------- study info
+function viewAbout() {
+  frame("about", "free", "Study info");
   render(`
-    <div class="card center">
-      <h2>Thank you!</h2>
-      <p>You have completed all listening sessions. Your participant ID is <b>${esc(st.userId)}</b>.</p>
-      <p class="muted">Debrief: the study compared three ways of choosing songs: by your taste only,
-      by signals from how you listened (skips, volume, time of day), and by the mood you selected.
-      Contact the research team with your participant ID if you have questions or want your data removed.</p>
+    <div class="grid-2">
+      <section class="card">
+        <span class="dim">Your participant ID</span>
+        <div class="pid-big grad-text">${esc(st.userId)}</div>
+        <p class="muted">Use it to continue on another device, or send it to the research team to ask questions or have your data deleted.</p>
+      </section>
+      <section class="card">
+        <div class="card-h"><h3>${icon("about")} What we record</h3></div>
+        <p class="muted">${esc(st.cfg.consent_text[1] || "")}</p>
+      </section>
     </div>
-    <div class="card my-music" id="mymusic"><p class="muted">Loading your music…</p></div>`);
+    <section class="card">
+      <div class="card-h"><h3>About this study</h3></div>
+      ${st.cfg.consent_text.map((p) => `<p class="muted">${esc(p)}</p>`).join("")}
+    </section>`);
+}
 
+// ---------------------------------------------------------------- end of study + "Your music"
+async function viewDone(isPreview = false) {
+  frame(isPreview ? "home" : "music", "free", isPreview ? "End-of-study screen (pilot preview)" : "Your music");
+  logger.setContext({ session_id: null, condition: null, track_id: null, queue_position: null });
+  const left = st.status ? st.status.sessions_total - st.status.sessions_done : 0;
+  render(`
+    ${isPreview ? `<div class="note">${icon("about")}<span><b>Pilot preview.</b> Participants see this only after their last session.
+      ${left > 0 ? `You still have ${left} session${left > 1 ? "s" : ""} to go.` : ""}</span>
+      <button class="btn small" id="backhome" style="margin-left:auto">${icon("home")} Back to Home</button></div>` : ""}
+    <section class="hero">
+      <span class="eyebrow">Study complete</span>
+      <h1>Thank you! 💜</h1>
+      <p>You finished all listening sessions. Your participant ID is <b>${esc(st.userId)}</b>.</p>
+      <div class="hero-art">${art(303)}${art(404)}</div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h3>Debrief</h3></div>
+      <p class="muted">The study compared three ways of choosing songs: by your taste only, by signals from how you
+      listened (skips, volume, time of day), and by the mood you selected. Contact the research team with your
+      participant ID if you have questions or want your data removed.</p>
+    </section>
+    <div id="mymusic"><section class="card"><p class="muted">Loading your music…</p></section></div>`);
+
+  if (qs("#backhome")) qs("#backhome").onclick = routeUser;
   let data;
   try { data = await api(`/api/users/${st.userId}/my-music`); }
   catch (e) { qs("#mymusic").remove(); return; }
 
+  const block = (title, sub, tracks) => !tracks.length ? "" : `
+    <section class="card"><div class="card-h"><div><h2>${title}</h2><p class="dim">${sub}</p></div></div>
+      <div class="tiles">${tracks.map((t) => tile(t, `<div class="lic">${esc(t.license)}</div>`)).join("")}</div></section>`;
+  qs("#mymusic").outerHTML = `<div id="mymusic" class="view">
+    ${block("Songs you enjoyed", "Tracks you played through or rated highly during the study.", data.enjoyed)}
+    ${block("You might also like", "New picks based on everything you told us. Find them on freemusicarchive.org.", data.new)}</div>`;
+
   const preview = new Audio();
   let playing = null;
-  const list = (tracks) => tracks.map((t) => `
-    <li class="mm-item">
-      <button class="btn small mm-play" data-id="${t.track_id}" data-src="${esc(t.audio_url)}" aria-label="Play ${esc(t.title)}">▶</button>
-      <div class="meta"><div class="title">${esc(t.title)}</div>
-        <div class="muted">${esc(t.artist)}${t.genre ? " · " + esc(t.genre) : ""}</div>
-        <div class="license">${esc(t.license)}</div></div>
-    </li>`).join("");
-
-  qs("#mymusic").innerHTML = `
-    <h2>Your music</h2>
-    <p class="muted">A small thank-you: songs from the study you can look up later.
-      All tracks are from the Free Music Archive (freemusicarchive.org) under Creative Commons licenses.</p>
-    ${data.enjoyed.length ? `<h3>Songs you enjoyed</h3><ul class="mm-list">${list(data.enjoyed)}</ul>` : ""}
-    ${data.new.length ? `<h3>You might also like</h3><ul class="mm-list">${list(data.new)}</ul>` : ""}`;
-
-  const reset = () => qsa(".mm-play").forEach((b) => (b.textContent = "▶"));
+  const reset = () => qsa(".play-fab").forEach((b) => { b.innerHTML = icon("play"); b.classList.remove("playing"); });
   preview.onended = () => { reset(); playing = null; };
-  qsa(".mm-play").forEach((b) => (b.onclick = () => {
+  qsa(".play-fab").forEach((b) => (b.onclick = () => {
     reset();
     if (playing === b.dataset.id) { preview.pause(); playing = null; return; }
     playing = b.dataset.id;
     preview.src = b.dataset.src;
     preview.play().catch(() => {});
-    b.textContent = "■";
+    b.innerHTML = icon("pause"); b.classList.add("playing");
     logger.log("my_music_play", { track_id: +b.dataset.id });
   }));
 }
 
 // ---------------------------------------------------------------- pre-session
 function viewPre() {
+  frame("listen", "locked", "Before you start");
   const ps = st.cfg.pre_session;
   render(`
-    <div class="card">
-      <h2>Before you start</h2>
-      <h3>${esc(ps.need_question)}</h3>
-      <div class="choices" id="need">${needOptions("need")}</div>
-      <h3>${esc(ps.activity_question)}</h3>
-      <div class="choices chips" id="act">${ps.activities.map((a) => `<label class="choice"><input type="radio" name="act" value="${esc(a)}"><span>${esc(a)}</span></label>`).join("")}</div>
-      <h3>How do you feel right now?</h3>
-      <p class="muted">Tap the spot that matches you best.</p>
-      <div id="va"></div>
-      <button class="btn primary" id="go" disabled>Start listening</button>
-    </div>`);
+    <section class="card">
+      <div class="q-section">${qLabel(1, ps.need_question)}${needOptions("need")}</div>
+      <div class="q-section">${qLabel(2, ps.activity_question)}
+        <div class="chips">${ps.activities.map((a) => `<label class="choice"><input type="radio" name="act" value="${esc(a)}"><span class="chip-l">${esc(a)}</span></label>`).join("")}</div></div>
+      <div class="q-section">${qLabel(3, "How do you feel right now?")}
+        <div class="grid-2"><p class="muted">Tap the spot on the square that matches you best. Left to right goes from unpleasant to pleasant, bottom to top from calm to energetic.</p><div id="va"></div></div></div>
+      <div class="q-section"><button class="btn primary block" id="go" disabled>${icon("play")} Start listening</button></div>
+    </section>`);
   const grid = vaGrid("Pre-session feeling");
   qs("#va").append(grid.el);
   const check = () => (qs("#go").disabled = !(qs("input[name=need]:checked") && grid.value()));
-  qs(".card").addEventListener("change", check);
+  qs(".view").addEventListener("change", check);
   grid.el.addEventListener("change", check);
   qs("#go").onclick = async () => {
     qs("#go").disabled = true;
@@ -341,50 +449,54 @@ function viewPre() {
 // ---------------------------------------------------------------- player
 function viewPlayer() {
   const s = st.session;
+  frame("listen", "locked", `Now playing <span class="dim">· Session ${s.session_index + 1} of ${s.sessions_total}</span>`);
   render(`
-    <div class="player card">
-      <div class="session-bar">
-        <span>Session ${s.session_index + 1} of ${s.sessions_total}</span>
-        <span id="elapsed">0:00</span>
-      </div>
-      <div class="meter"><div id="sessfill"></div></div>
-      <div id="banner"></div>
-
-      <div class="now">
-        <div class="art" id="art">♪</div>
-        <div class="now-meta">
-          <div class="title" id="title">Loading…</div>
-          <div class="muted" id="artist"></div>
-          <div class="license" id="license"></div>
+    <div class="player-grid">
+      <section class="card now-card">
+        <div class="now-bg" id="nowbg"></div>
+        <div class="now-art spin" id="art">♪</div>
+        <div><div class="now-title" id="title">Loading…</div><div class="now-artist" id="artist"></div><div class="license" id="license"></div></div>
+        <div class="seek-wrap"><div class="seek" id="seek" role="slider" aria-label="Seek"><div id="seekfill"></div></div>
+          <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div></div>
+        <div class="controls">
+          <button class="ctl" id="replay" title="Play again from the start" aria-label="Replay">${icon("replay")}</button>
+          <button class="ctl big" id="pp" aria-label="Play or pause">${icon("pause")}</button>
+          <button class="ctl" id="next" title="Next song" aria-label="Next">${icon("next")}</button>
         </div>
-      </div>
+        <div class="volume">
+          <button class="ctl small" id="mute" aria-label="Mute">${icon("vol")}</button>
+          <input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume">
+        </div>
+      </section>
 
-      <div class="seek" id="seek"><div id="seekfill"></div></div>
-      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+      <div class="side-stack">
+        <div id="probe"></div>
+        <div id="banner"></div>
+        <section class="card ring-card">
+          <div class="ring">
+            <svg viewBox="0 0 100 100"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ff4fa3"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#4f8cff"/></linearGradient></defs>
+              <circle class="track" cx="50" cy="50" r="40" fill="none" stroke-width="10"/>
+              <circle class="bar" id="ringbar" cx="50" cy="50" r="40" fill="none" stroke-width="10" stroke-linecap="round"
+                stroke-dasharray="${RING}" stroke-dashoffset="${RING}"/></svg>
+            <div class="ring-txt" id="ringpct">0%</div>
+          </div>
+          <div class="ring-info"><span class="dim">Listening time</span>
+            <span class="big" id="elapsed">0:00</span>
+            <span class="dim">of about ${st.cfg.session_minutes_target} minutes</span></div>
+        </section>
 
-      <div class="controls">
-        <button class="ctl" id="replay" title="Play again from the start" aria-label="Replay">↺</button>
-        <button class="ctl big" id="pp" aria-label="Play/pause">❚❚</button>
-        <button class="ctl" id="next" title="Next song" aria-label="Next">⏭</button>
-      </div>
-      <div class="volume">
-        <button class="ctl small" id="mute" aria-label="Mute">🔊</button>
-        <input type="range" id="vol" min="0" max="1" step="0.01" aria-label="Volume">
-      </div>
+        ${s.show_mood_chip ? `
+          <section class="card"><div class="card-h"><h3>What do you need now?</h3></div>
+            <div class="mood-chips">${Object.entries(st.cfg.need_states).map(([k, l]) => `<button class="chip ${k === st.chip ? "on" : ""}" data-mood="${k}">${NEED_ICONS[k] || ""} ${esc(l)}</button>`).join("")}</div>
+            <p class="dim" style="margin-top:.6rem">Applies from the next song.</p></section>` : ""}
 
-      ${s.show_mood_chip ? `
-        <div class="chips-row"><div class="muted">What do you need now? <small>(applies from the next song)</small></div>
-          <div class="mood-chips">${Object.entries(st.cfg.need_states).map(([k, l]) => `<button class="chip ${k === st.chip ? "on" : ""}" data-mood="${k}">${esc(l)}</button>`).join("")}</div>
-        </div>` : ""}
+        <section class="card"><div class="card-h"><h3>Up next</h3></div><ol class="upnext" id="upnext"></ol></section>
 
-      <div id="probe"></div>
-
-      <h3 class="upnext-h">Up next</h3>
-      <ol class="upnext" id="upnext"></ol>
-
-      <div class="end-row">
-        <button class="btn" id="finish" disabled>Finish session</button>
-        <button class="link" id="early">Stop early</button>
+        <div class="end-row">
+          <button class="btn" id="finish" disabled>${icon("check")} Finish session</button>
+          <button class="link" id="early">Stop early</button>
+        </div>
       </div>
     </div>`);
 
@@ -417,9 +529,12 @@ function viewPlayer() {
 
 function updateControls() {
   const a = player.a, pp = qs("#pp"); if (!pp) return;
-  pp.textContent = a.paused ? "▶" : "❚❚";
-  qs("#mute").textContent = a.muted || a.volume === 0 ? "🔇" : "🔊";
-  if (+qs("#vol").value !== a.volume) qs("#vol").value = a.volume;
+  pp.innerHTML = icon(a.paused ? "play" : "pause");
+  qs("#art").classList.toggle("spin", !a.paused);
+  qs("#mute").innerHTML = icon(a.muted || a.volume === 0 ? "mute" : "vol");
+  const vol = qs("#vol");
+  if (+vol.value !== a.volume) vol.value = a.volume;
+  vol.style.setProperty("--fill", `${(a.muted ? 0 : a.volume) * 100}%`);
 }
 
 function updateProgress() {
@@ -430,11 +545,13 @@ function updateProgress() {
   qs("#seekfill").style.width = `${d ? (100 * a.currentTime) / d : 0}%`;
   const total = st.listenedDone + (player.m ? player.m.listened : 0);
   const target = st.cfg.session_minutes_target * 60;
-  qs("#elapsed").textContent = `${fmt(total)} / ~${st.cfg.session_minutes_target}:00`;
-  qs("#sessfill").style.width = `${Math.min(100, (100 * total) / target)}%`;
+  const frac = Math.min(1, total / target);
+  qs("#elapsed").textContent = fmt(total);
+  qs("#ringbar").setAttribute("stroke-dashoffset", RING * (1 - frac));
+  qs("#ringpct").textContent = `${Math.round(frac * 100)}%`;
   qs("#finish").disabled = total < st.cfg.session_minutes_min * 60;
   if (total >= target && !qs("#banner").textContent) {
-    qs("#banner").innerHTML = `<div class="note">Almost done. The session will finish after this song, or press “Finish session”.</div>`;
+    qs("#banner").innerHTML = `<div class="note">${icon("clock")} Almost done. The session finishes after this song, or press “Finish session”.</div>`;
   }
 }
 
@@ -443,8 +560,12 @@ function renderTrack(play) {
   qs("#title").textContent = t.title;
   qs("#artist").textContent = t.artist + (t.genre ? " · " + t.genre : "");
   qs("#license").textContent = t.license ? `Free Music Archive · ${t.license}` : "";
-  qs("#art").style.background = `hsl(${(t.track_id * 47) % 360} 45% 55%)`;
-  qs("#upnext").innerHTML = play.up_next.map((u) => `<li><span class="title">${esc(u.title)}</span> <span class="muted">${esc(u.artist)}</span></li>`).join("");
+  qs("#art").setAttribute("style", artStyle(t.track_id));
+  qs("#art").textContent = "";
+  qs("#nowbg").setAttribute("style", artStyle(t.track_id));
+  qs("#upnext").innerHTML = play.up_next.map((u, i) => `
+    <li><span class="n">${i + 1}</span>${art(u.track_id)}
+      <div class="meta"><div class="title">${esc(u.title)}</div><div class="sub">${esc(u.artist)}</div></div></li>`).join("");
   updateProgress();
 }
 
@@ -484,18 +605,19 @@ function showProbe(prev) {
   if (!box) return;
   const meta = { queue_position: prev.queue_position, track_id: prev.track.track_id };
   box.innerHTML = `
-    <div class="probe">
-      <div>${esc(p.question)}</div>
+    <section class="card probe">
+      <div class="card-h"><h3>${icon("sliders")} Quick check-in</h3><button class="link" id="probe-skip">Skip</button></div>
+      <p>${esc(p.question)}</p>
       <div class="likert">${[1, 2, 3, 4, 5].map((v) => `<button class="lk" data-v="${v}">${v}</button>`).join("")}</div>
       <div class="likert-ends"><span>${esc(p.low)}</span><span>${esc(p.high)}</span></div>
-      <button class="link" id="probe-skip">Skip question</button>
-    </div>`;
+    </section>`;
   logger.log("probe_shown", meta, player.snap());
   const close = async (rating) => {
     clearTimeout(st.probeTimer);
     box.innerHTML = "";
     const body = { ...meta, fit_rating: rating, skipped: rating === null, client_ts_ms: Date.now() };
     logger.log(rating === null ? "probe_skip" : "probe_answer", body, player.snap());
+    if (rating !== null) toast("Thanks!");
     api(`/api/sessions/${st.session.session_id}/probe`, body).catch(() => {});
   };
   qsa(".lk", box).forEach((b) => (b.onclick = () => close(+b.dataset.v)));
@@ -523,33 +645,34 @@ async function endSession(reason, finished) {
 }
 
 function viewPost() {
+  frame("listen", "locked", "About this session");
   const ps = st.cfg.post_session, sc = ps.scale;
   render(`
-    <div class="card">
-      <h2>About this session</h2>
-      <h3>${esc(st.cfg.pre_session.need_question)}</h3>
-      <div class="choices" id="need">${needOptions("need")}</div>
-      <h3>How do you feel right now?</h3>
-      <div id="va"></div>
-      <h3>How much do you agree?</h3>
-      <div class="items">
-        ${ps.items.map((it) => `
+    <section class="hero">
+      <span class="eyebrow">Session finished</span>
+      <h1>Nice listening! 🎧</h1>
+      <p>A few quick questions about this session, then you're done for now.</p>
+    </section>
+    <section class="card">
+      <div class="q-section">${qLabel(1, st.cfg.pre_session.need_question)}${needOptions("need")}</div>
+      <div class="q-section">${qLabel(2, "How do you feel right now?")}
+        <div class="grid-2"><p class="muted">Tap the spot that matches you best now.</p><div id="va"></div></div></div>
+      <div class="q-section">${qLabel(3, "How much do you agree?")}
+        <div class="items">${ps.items.map((it) => `
           <fieldset class="item" data-id="${it.id}">
             <legend>${esc(it.text)}</legend>
             <div class="likert">${Array.from({ length: sc.max - sc.min + 1 }, (_, i) => sc.min + i).map((v) => `
               <label class="lk-radio"><input type="radio" name="${it.id}" value="${v}"><span>${v}</span></label>`).join("")}</div>
             <div class="likert-ends"><span>${esc(sc.low)}</span><span>${esc(sc.high)}</span></div>
-          </fieldset>`).join("")}
-      </div>
-      <h3>${esc(ps.open_question)}</h3>
-      <textarea id="open" rows="3" maxlength="4000"></textarea>
-      <button class="btn primary" id="send" disabled>Submit</button>
-    </div>`);
+          </fieldset>`).join("")}</div></div>
+      <div class="q-section">${qLabel(4, ps.open_question)}<textarea id="open" rows="3" maxlength="4000" placeholder="Optional"></textarea></div>
+      <div class="q-section"><button class="btn primary block" id="send" disabled>Submit ${icon("arrow")}</button></div>
+    </section>`);
   const grid = vaGrid("Post-session feeling");
   qs("#va").append(grid.el);
   const answers = () => Object.fromEntries(ps.items.map((it) => [it.id, +(qs(`input[name="${it.id}"]:checked`)?.value || 0)]));
   const check = () => (qs("#send").disabled = !(qs("input[name=need]:checked") && grid.value() && Object.values(answers()).every((v) => v > 0)));
-  qs(".card").addEventListener("change", check);
+  qs(".view").addEventListener("change", check);
   grid.el.addEventListener("change", check);
   qs("#send").onclick = async () => {
     qs("#send").disabled = true;
@@ -559,7 +682,7 @@ function viewPost() {
       const r = await api(`/api/sessions/${st.session.session_id}/post`, body);
       logger.log("post_submit", { n_items: Object.keys(body.answers).length });
       logger.setContext({ session_id: null, condition: null });
-      if (r.sessions_done >= r.sessions_total && !PILOT) viewDone();
+      if (r.sessions_done >= r.sessions_total && !PILOT) { st.status = { ...(st.status || {}), sessions_done: r.sessions_done, sessions_total: r.sessions_total }; viewDone(); }
       else { toast("Session saved. Thank you!"); routeUser(); }
     } catch (e) { qs("#send").disabled = false; showError(e.message); }
   };
