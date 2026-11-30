@@ -406,4 +406,11 @@ def runtime_error(_req, exc: RuntimeError):
 if config.SERVE_AUDIO and config.AUDIO_DIR.exists():
     app.mount("/audio", StaticFiles(directory=config.AUDIO_DIR), name="audio")
 if config.SERVE_FRONTEND and config.FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=config.FRONTEND_DIR, html=True), name="frontend")
+    class FrontendFiles(StaticFiles):
+        """Browsers must revalidate (ETag -> cheap 304), so after an update nobody runs a mix of old and new files."""
+        async def get_response(self, path, scope):
+            resp = await super().get_response(path, scope)
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
+
+    app.mount("/", FrontendFiles(directory=config.FRONTEND_DIR, html=True), name="frontend")

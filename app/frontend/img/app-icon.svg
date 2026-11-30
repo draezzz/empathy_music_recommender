@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Attune app icon / favicon: white mark on the brand gradient -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff4fa3"/><stop offset=".5" stop-color="#a855f7"/><stop offset="1" stop-color="#4f8cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#g)"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" transform="translate(9 9) scale(.72)">
+    <path d="M25 10v17a7 7 0 0 0 14 0V10" stroke-width="5.5"/>
+    <path d="M32 34v20" stroke-width="5.5"/>
+    <path d="M15 17a14 14 0 0 0 0 16" stroke-width="4"/>
+    <path d="M9 13a21 21 0 0 0 0 24" stroke-width="3.5" opacity=".6"/>
+    <path d="M49 17a14 14 0 0 1 0 16" stroke-width="4"/>
+    <path d="M55 13a21 21 0 0 1 0 24" stroke-width="3.5" opacity=".6"/>
+  </g>
+</svg>
