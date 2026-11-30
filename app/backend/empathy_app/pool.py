@@ -82,14 +82,27 @@ def scale_unit(raw: np.ndarray) -> np.ndarray:
     return unit
 
 
+def make_pool(ids, raw) -> Pool:
+    ids = np.asarray(ids, dtype=np.int64)
+    raw = np.asarray(raw, dtype=np.float64).reshape(len(ids), len(VECTOR_COLS))
+    unit = scale_unit(raw)
+    mu, sd = (unit.mean(0), unit.std(0) + 1e-6) if len(ids) else (0, 1)
+    return Pool(ids=ids, raw=raw, unit=unit, z=(unit - mu) / sd, index={int(t): i for i, t in enumerate(ids)})
+
+
+def read_pool_csv(csv_path: Path) -> Pool:
+    """Offline use (scripts): build the same Pool straight from pool_final.csv, no database needed."""
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        id_col = reader.fieldnames[0]
+        rows = list(reader)
+    return make_pool([int(float(r[id_col])) for r in rows],
+                     [[_f(r, c, 120.0 if c == "tempo" else 0.0) for c in VECTOR_COLS] for r in rows])
+
+
 def get_pool(db: Session, refresh: bool = False) -> Pool:
     global _POOL
     if _POOL is None or refresh:
         tracks = db.scalars(select(Track).order_by(Track.track_id)).all()
-        ids = np.array([t.track_id for t in tracks], dtype=np.int64)
-        raw = np.array([[getattr(t, c) for c in VECTOR_COLS] for t in tracks], dtype=np.float64).reshape(len(tracks), len(VECTOR_COLS))
-        unit = scale_unit(raw)
-        mu, sd = (unit.mean(0), unit.std(0) + 1e-6) if len(tracks) else (0, 1)
-        _POOL = Pool(ids=ids, raw=raw, unit=unit, z=(unit - mu) / sd,
-                     index={int(t): i for i, t in enumerate(ids)})
+        _POOL = make_pool([t.track_id for t in tracks], [[getattr(t, c) for c in VECTOR_COLS] for t in tracks])
     return _POOL

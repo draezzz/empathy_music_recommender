@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import config
+from .baseline import update_baseline
 from .db import SessionLocal, get_db, init_db
 from .models import Decision, Event, ListeningSession, Play, Rating, SelfReport, Track, User
 from .pool import get_pool, load_pool_csv
@@ -30,7 +31,6 @@ from .schemas import (AdaptationIn, AdvanceIn, ConsentIn, EndIn, EventsIn, MoodI
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("empathy")
 S = config.STUDY
-BASELINE_EMA_ALPHA = 0.3
 
 
 @asynccontextmanager
@@ -311,10 +311,8 @@ def end_session(sid: str, body: EndIn, db: Session = Depends(get_db)):
     s.status, s.ended_at, s.end_reason = "post", now(), body.reason
     if plays:
         s.skip_rate = sum(p.skip_50 or 0 for p in plays) / len(plays)
-    if len(plays) >= 3:                                 # baseline update loop (EMA over sessions)
-        u = db.get(User, s.user_id)
-        u.baseline_skip = BASELINE_EMA_ALPHA * s.skip_rate + (1 - BASELINE_EMA_ALPHA) * u.baseline_skip
-        u.baseline_n_sessions += 1
+    if plays:                                           # baseline update loop (overall + time-of-day context)
+        update_baseline(db.get(User, s.user_id), s.skip_rate, len(plays), s.start_hour_local)
     db.commit()
     return {"ok": True}
 

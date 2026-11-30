@@ -29,6 +29,14 @@
     "completed_played_pct": 80
   },
 
+  "baseline": {
+    "_comment": "Per-participant skip baseline (checklist 5.9). Contexts are local-hour ranges [start, end); night wraps midnight.",
+    "ema_alpha": 0.3,
+    "shrinkage_k": 2,
+    "min_plays_per_session": 3,
+    "contexts": {"morning": [5, 12], "afternoon": [12, 17], "evening": [17, 22], "night": [22, 5]}
+  },
+
   "inference": {
     "_comment": "Rules-based seed for Condition B (Phase 5 tunes these). Direction of change is taken from what the user skipped and from volume moves.",
     "volume_drop_delta": -0.15,

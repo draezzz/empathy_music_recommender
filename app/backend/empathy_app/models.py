@@ -31,6 +31,7 @@ class User(Base):
     condition_order: Mapped[str] = mapped_column(String(8))                # e.g. "BCA"
     baseline_skip: Mapped[float] = mapped_column(Float)                    # EMA of per-session skip rate
     baseline_n_sessions: Mapped[int] = mapped_column(Integer, default=0)
+    baseline_by_context: Mapped[str] = mapped_column(Text, default="{}")   # {"night": {"p": 0.41, "n": 2}, ...}
     onboarding_done: Mapped[bool] = mapped_column(Boolean, default=False)
     is_pilot: Mapped[bool] = mapped_column(Boolean, default=False)
 

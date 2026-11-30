@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config
+from .baseline import get_baseline
 from .features import STUDY1_FEATURES, compute_features
 from .models import Decision, ListeningSession, Play, Rating, User
 from .pool import VECTOR_COLS, Pool, get_pool
@@ -166,7 +167,9 @@ def build_queue(db: Session, sess: ListeningSession, local_hour: float) -> Decis
 
     plays = db.scalars(select(Play).where(Play.session_id == sess.id, Play.end_reason.is_not(None))
                        .order_by(Play.queue_position)).all()
-    feats = compute_features(plays, user.baseline_skip, local_hour, liked, disliked)
+    baseline, ctx, ctx_n = get_baseline(user, sess.start_hour_local)
+    feats = compute_features(plays, baseline, local_hour, liked, disliked)
+    feats["baseline_context"], feats["baseline_context_sessions"] = ctx, ctx_n
     completed = {p.track_id for p in plays if (p.played_pct or 0) >= RK["completed_played_pct"]}
 
     # Never repeat a rated track or anything this user has heard in any session (keeps conditions comparable)
