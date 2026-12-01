@@ -43,6 +43,8 @@ def init_db():
 # (table, column, SQL type + default) — append only, never remove.
 _MIGRATIONS = [
     ("users", "baseline_by_context", "TEXT"),   # NULL is read as {}
+    ("tracks", "youtube_id", "VARCHAR(32)"),    # NULL/"" = self-hosted audio (FMA / dev pool)
+    ("tracks", "origin", "VARCHAR(16)"),
 ]
 
 

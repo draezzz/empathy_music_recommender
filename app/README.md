@@ -25,11 +25,11 @@ app/
 │   │   ├── pool.py          loads pool_final.csv, feature matrix
 │   │   └── config.py        env vars + paths
 │   ├── study_config.json    ALL study wording and thresholds (questions, need-state targets, lambda, Latin square…)
-│   ├── scripts/             make_dev_pool.py (synthetic test pool), load_pool.py
-│   ├── tests/test_flow.py   end-to-end API test
+│   ├── scripts/             build_pop_pool.py (familiar songs via YouTube), make_dev_pool.py (synthetic test pool), load_pool.py
+│   ├── tests/               test_flow.py (end-to-end API), test_youtube_pool.py, test_phase5.py
 │   └── requirements.txt
 ├── frontend/                plain HTML/CSS/JS (ES modules, no build step), served by FastAPI
-│   └── js/  app.js (screens) · player.js (HTML5 audio + metrics) · logger.js (event log) · api.js
+│   └── js/  app.js (screens) · player.js (metrics over <audio> or YouTube) · yt-audio.js (YouTube embed as an <audio>-like object) · logger.js · api.js
 └── deploy/                  nginx, systemd and env templates for the Azure VM
 ```
 
@@ -56,15 +56,53 @@ macOS/Linux:
 POOL_CSV=data/dev_pool.csv AUDIO_DIR=data/dev_audio AUDIO_EXT=wav SERVE_AUDIO=1 ADMIN_TOKEN=dev uvicorn empathy_app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000. Useful extras:
+Open http://localhost:8000. Use `localhost` rather than `127.0.0.1`, because YouTube embeds do not play on IP origins. Useful extras:
 
-- http://127.0.0.1:8000/?pilot=1 creates a **pilot** participant. Pilot participants can choose the condition on the home screen and are balanced separately from real participants.
+- http://localhost:8000/?pilot=1 creates a **pilot** participant. Pilot participants can choose the condition on the home screen and are balanced separately from real participants.
 - http://127.0.0.1:8000/docs is the interactive API docs.
 - http://127.0.0.1:8000/health shows the track count and whether the Study 1 model loaded.
 - `python -m pytest -q` runs the end-to-end test: 3 sessions, a B trigger, the C mood chip, probes, export, retries.
 - To start over as a new participant, clear the site's localStorage (DevTools → Application) or use a private window. Delete `data/empathy.db` to reset the database.
 
 If you have the real audio locally (FMA guide Step 9), set `POOL_CSV=<path>/pool_final.csv AUDIO_DIR=<path>/audio SERVE_AUDIO=1` and leave out `AUDIO_EXT`. Run this on a **fresh** database, because the pool loads automatically only when the tracks table is empty.
+
+## Familiar-songs pool: Western + OPM via YouTube
+
+The FMA tracks are Creative Commons but unknown to participants. The study pool is now **well-known songs, about 70 % Western and 30 % OPM**. Copyrighted songs cannot be self-hosted, so each track has a `youtube_id` and the browser streams it with the **YouTube IFrame player** (`frontend/js/yt-audio.js`). The recommender is unchanged: it still uses only the 7 audio descriptors, now taken from Spotify's audio features. These are the successor of the Echonest features FMA used, with the same definitions and 0–1 scales. Yambda and Study 1 are not affected.
+
+**Build the pool** (`scripts/build_pop_pool.py`, see its docstring for all options):
+
+1. Download CSVs that already contain Spotify audio features. The Spotify API no longer serves these to new apps. Good sources:
+   - Kaggle *Spotify Tracks Dataset*: Western songs, with popularity and genre.
+   - Kaggle *Top Spotify Songs in 73 Countries*: its `country == PH` rows mark songs familiar in the Philippines.
+   - Kaggle *Spotify 1.2M+ Songs*: broad OPM coverage.
+2. Get a YouTube Data API key (Google Cloud console → enable *YouTube Data API v3* → API key). It is used to check that every video is embeddable, public and playable in the Philippines.
+3. Run:
+
+```powershell
+pip install ytmusicapi requests
+$env:YOUTUBE_API_KEY="..."
+python scripts/build_pop_pool.py --source <dataset.csv> --source <universal_top_spotify_songs.csv> --source <tracks_features.csv> --out data/pool_final.csv
+python scripts/check_pool_coverage.py data/pool_final.csv
+python scripts/load_pool.py data/pool_final.csv --replace      # only before any real session
+```
+
+What the builder does:
+
+- **OPM vs Western.** A song counts as OPM if one of its artists is on the built-in OPM artist list. Extend the list with `--opm-artists file.txt`.
+- **Filters.** Songs must be 2–6 min long, not spoken word, and not explicit unless you pass `--allow-explicit`. They must also be popular enough (`--min-pop`).
+- **Instrumental reserve.** About 12 % of the pool is held for instrumental tracks (`--instrumental-share`). Without them the *focus* need state, which requires instrumentalness ≥ 0.6, would have almost no candidates among popular vocal songs.
+- **YouTube matching.** Songs are matched on YouTube Music: official audio uploads, with title, artist and duration (±10 s) checked. Results are cached in `data/yt_cache.json`, so reruns are cheap.
+- **Check before the pilot.** Spot-check about 30 rows by opening `https://youtu.be/<youtube_id>`.
+
+**YouTube-specific notes:**
+
+- **Serve the app from a hostname, never a bare IP.** YouTube refuses embeds on pages opened as `http://<ip>/` (error 150, every track fails). Locally, open **http://localhost:8000**. On the VM, use the Azure DNS name (see HTTPS below).
+- The embed must stay **visible and at least 200×200 px** (YouTube API terms). The player shows the video where the gradient art used to be, and onboarding previews appear in a small corner card. The app hides YouTube's own controls, so play, pause, seek and volume go through Attune and are logged exactly as before.
+- Videos that fail to play (removed, or blocked in a region) log `audio_error` and the app moves to the next song.
+- YouTube may show **ads**. They show up as `stall` events and do not count as listening time. Mention this in Methods.
+- Privacy-enhanced mode (`youtube-nocookie.com`) is used, and the consent text says songs are streamed through YouTube (`consent_version` bumped to `v2-2026-12`).
+- Familiar songs probably raise likes and completion rates overall. All three conditions draw from the same pool, so the A/B/C comparison stays fair. The `tracks.origin` column (`opm` / `western`) allows a breakdown in the analysis.
 
 ## Deploy on the Azure VM (checklist 4.9)
 
@@ -131,7 +169,7 @@ Notes for Methods:
 
 - **Skip definition:** only *Next pressed* counts as a skip. The < 50 % / < 30 % thresholds are identical to Study 1. A track that ends naturally, or is cut off by the session ending, is never a skip.
 - **Played %** is the time actually spent playing ÷ track duration (seeking forward does not add listening time), capped at 100 %.
-- **Volume** is the in-browser player volume only. Device and OS volume cannot be observed. Tracks are loudness-normalized (FMA guide Step 7), so volume moves are not just reactions to loud masters.
+- **Volume** is the in-browser player volume only. Device and OS volume cannot be observed. FMA tracks are loudness-normalized (FMA guide Step 7), and YouTube applies its own loudness normalization, so volume moves are not just reactions to loud masters.
 - `visibility_hidden` / `hidden_sec` support the "unattended playback" failure analysis (8.3).
 - `prev_gap_sec` is measured start-to-start between consecutive tracks.
 - Tracks are never repeated for a participant across sessions, and onboarding tracks are never played in sessions. This keeps conditions comparable.
@@ -163,4 +201,4 @@ See [analysis/README.md](../analysis/README.md): export → `prepare_study2.py` 
 
 ## Licenses / credits used by the app
 
-FastAPI, Starlette, SQLAlchemy, Pydantic, NumPy, uvicorn (MIT/BSD); LightGBM (MIT), scikit-learn (BSD), pandas (BSD), joblib (BSD) for loading the Study 1 model; FMA audio under each track's Creative Commons license (artist, title and license are shown in the player).
+FastAPI, Starlette, SQLAlchemy, Pydantic, NumPy, uvicorn (MIT/BSD); LightGBM (MIT), scikit-learn (BSD), pandas (BSD), joblib (BSD) for loading the Study 1 model. Familiar-songs pool: songs are streamed through the YouTube IFrame Player API under YouTube's terms (title and artist are shown in the player), with audio descriptors from public Spotify audio-feature datasets. Dev/FMA pool: FMA audio under each track's Creative Commons license (artist, title and license are shown in the player).
