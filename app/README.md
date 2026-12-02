@@ -27,9 +27,12 @@ app/
 │   ├── study_config.json    ALL study wording and thresholds (questions, need-state targets, lambda, Latin square…)
 │   ├── scripts/             build_pop_pool.py (familiar songs via YouTube), make_dev_pool.py (synthetic test pool), load_pool.py
 │   ├── tests/               test_flow.py (end-to-end API), test_youtube_pool.py, test_phase5.py
+│   ├── scripts/             make_dev_pool.py (synthetic test pool), load_pool.py
+│   ├── tests/test_flow.py   end-to-end API test
 │   └── requirements.txt
 ├── frontend/                plain HTML/CSS/JS (ES modules, no build step), served by FastAPI
 │   └── js/  app.js (screens) · player.js (metrics over <audio> or YouTube) · yt-audio.js (YouTube embed as an <audio>-like object) · logger.js · api.js
+│   └── js/  app.js (screens) · player.js (HTML5 audio + metrics) · logger.js (event log) · api.js
 └── deploy/                  nginx, systemd and env templates for the Azure VM
 ```
 
@@ -56,8 +59,10 @@ macOS/Linux:
 POOL_CSV=data/dev_pool.csv AUDIO_DIR=data/dev_audio AUDIO_EXT=wav SERVE_AUDIO=1 ADMIN_TOKEN=dev uvicorn empathy_app.main:app --reload
 ```
 
+Open http://127.0.0.1:8000. Useful extras:
 Open http://localhost:8000. Use `localhost` rather than `127.0.0.1`, because YouTube embeds do not play on IP origins. Useful extras:
 
+- http://127.0.0.1:8000/?pilot=1 creates a **pilot** participant. Pilot participants can choose the condition on the home screen and are balanced separately from real participants.
 - http://localhost:8000/?pilot=1 creates a **pilot** participant. Pilot participants can choose the condition on the home screen and are balanced separately from real participants.
 - http://127.0.0.1:8000/docs is the interactive API docs.
 - http://127.0.0.1:8000/health shows the track count and whether the Study 1 model loaded.
@@ -129,7 +134,7 @@ sudo nginx -t && sudo systemctl reload nginx
 curl http://localhost/health                     # tracks ≈ 2000, study1_model_loaded: true
 ```
 
-**HTTPS (recommended; some phone browsers limit audio and storage on plain HTTP):**
+**HTTPS (required for the YouTube pool; otherwise recommended, since some phone browsers limit audio and storage on plain HTTP):**
 
 1. In Azure Portal → VM → Public IP → Configuration, set a DNS name label, e.g. `empathy-g8`. That gives `empathy-g8.<region>.cloudapp.azure.com`.
 2. Open inbound port **443** in the Network Security Group.
@@ -169,6 +174,7 @@ Notes for Methods:
 
 - **Skip definition:** only *Next pressed* counts as a skip. The < 50 % / < 30 % thresholds are identical to Study 1. A track that ends naturally, or is cut off by the session ending, is never a skip.
 - **Played %** is the time actually spent playing ÷ track duration (seeking forward does not add listening time), capped at 100 %.
+- **Volume** is the in-browser player volume only. Device and OS volume cannot be observed. Tracks are loudness-normalized (FMA guide Step 7), so volume moves are not just reactions to loud masters.
 - **Volume** is the in-browser player volume only. Device and OS volume cannot be observed. FMA tracks are loudness-normalized (FMA guide Step 7), and YouTube applies its own loudness normalization, so volume moves are not just reactions to loud masters.
 - `visibility_hidden` / `hidden_sec` support the "unattended playback" failure analysis (8.3).
 - `prev_gap_sec` is measured start-to-start between consecutive tracks.
@@ -202,3 +208,4 @@ See [analysis/README.md](../analysis/README.md): export → `prepare_study2.py` 
 ## Licenses / credits used by the app
 
 FastAPI, Starlette, SQLAlchemy, Pydantic, NumPy, uvicorn (MIT/BSD); LightGBM (MIT), scikit-learn (BSD), pandas (BSD), joblib (BSD) for loading the Study 1 model. Familiar-songs pool: songs are streamed through the YouTube IFrame Player API under YouTube's terms (title and artist are shown in the player), with audio descriptors from public Spotify audio-feature datasets. Dev/FMA pool: FMA audio under each track's Creative Commons license (artist, title and license are shown in the player).
+FastAPI, Starlette, SQLAlchemy, Pydantic, NumPy, uvicorn (MIT/BSD); LightGBM (MIT), scikit-learn (BSD), pandas (BSD), joblib (BSD) for loading the Study 1 model; FMA audio under each track's Creative Commons license (artist, title and license are shown in the player).
