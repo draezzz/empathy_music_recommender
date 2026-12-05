@@ -110,7 +110,7 @@ def simulate_session(c, uid, cfg, picky):
     m = float(np.mean(fits))
     ans = {it["id"]: int(np.clip(round(1 + 4 * (1 - m if it.get("reverse") else m) + rng.gauss(0, 0.7)), 1, 5))
            for it in cfg["post_session"]["items"]}
-    c.post(f"/api/sessions/{sid}/post", json={"need_state": need, "valence": va[0] + 0.3 * (m - 0.5),
+    c.post(f"/api/sessions/{sid}/post", json={"valence": va[0] + 0.3 * (m - 0.5),
                                              "arousal": va[1], "answers": ans})
 
 
