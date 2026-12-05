@@ -1,4 +1,10 @@
-"""Track pool: load pool_final.csv into the tracks table and keep a feature matrix in memory."""
+"""Track pool: load pool_final.csv into the tracks table and keep a feature matrix in memory.
+
+Two kinds of pool share one CSV layout:
+  - FMA / dev pool: self-hosted audio files at audio_path (<sub>/<id>.mp3 by default).
+  - Familiar-songs pool (scripts/build_pop_pool.py): a youtube_id per track, streamed with the YouTube IFrame
+    player in the browser, plus an origin column ("opm" / "western"). audio_path stays empty.
+"""
 import csv
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +43,7 @@ def load_pool_csv(db: Session, csv_path: Path, replace: bool = False) -> int:
         n = 0
         for row in reader:
             tid = int(float(row[id_col]))
+            yt = (row.get("youtube_id") or "").strip()
             db.merge(Track(
                 track_id=tid,
                 title=row.get("title", "") or "",
@@ -53,7 +60,9 @@ def load_pool_csv(db: Session, csv_path: Path, replace: bool = False) -> int:
                 tempo=_f(row, "tempo", 120.0),
                 valence=_f(row, "valence"),
                 quad=int(_f(row, "quad", 0)),
-                audio_path=row.get("audio_path") or audio_rel_path(tid),
+                audio_path=row.get("audio_path") or ("" if yt else audio_rel_path(tid)),
+                youtube_id=yt,
+                origin=(row.get("origin") or "").strip(),
             ))
             n += 1
     db.commit()

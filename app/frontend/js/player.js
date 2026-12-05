@@ -1,49 +1,71 @@
-// HTML5 <audio> player that measures what the recommender needs for each play:
-// time actually listened, seeks, pauses, replays, in-browser volume, and time the tab was hidden.
+// Player that measures what the recommender needs for each play: time actually listened, seeks, pauses,
+// replays, in-browser volume, and time the tab was hidden.
+// Two media backends with the same interface: an HTML5 <audio> element (self-hosted FMA / dev pool files)
+// and YTAudio (tracks with a youtube_id). Each track picks its backend; only the active one's events count.
 import { logger } from "./logger.js";
 
 export class Player {
-  constructor(audio) {
-    this.a = audio;
+  constructor(audio, yt = null) {
+    this.html = audio;
+    this.yt = yt;
+    this.a = audio;             // active backend
     this.play = null;           // current play from the API: {play_id, queue_position, track}
     this.m = null;              // metrics for the current play
     this.onEnded = null;        // callback(reason) when the track finishes or fails
     this.onTick = null;
+    this.onControls = null;     // callback() on play / pause / volume changes (UI refresh)
     this.volTimer = null;
     this.hiddenSince = null;
 
-    const a = this.a;
-    a.preload = "auto";
-    a.addEventListener("timeupdate", () => this.tick());
-    a.addEventListener("play", () => { this.m && this.m.started && logger.log("play", null, this.snap()); });
-    a.addEventListener("pause", () => {
-      if (!this.m || !this.m.started || a.ended || this.m.closing) return;
-      this.m.n_pauses++;
-      logger.log("pause", null, this.snap());
-    });
-    a.addEventListener("seeking", () => {
-      if (!this.m || this.m.replaying) return;
-      this.m.n_seeks++;
-      logger.log("seek", { from_sec: round(this.m.last), to_sec: round(a.currentTime) }, this.snap());
-    });
-    a.addEventListener("seeked", () => { if (this.m) { this.m.last = a.currentTime; this.m.replaying = false; } });
-    a.addEventListener("volumechange", () => this.volumeChanged());
-    a.addEventListener("ended", () => { logger.log("track_end", null, this.snap()); this.finish("ended"); });
-    a.addEventListener("error", () => {
-      if (!this.m || !a.getAttribute("src")) return;
-      logger.log("audio_error", { code: a.error && a.error.code, src: a.currentSrc }, this.snap());
-      this.finish("error");
-    });
-    a.addEventListener("waiting", () => this.m && this.m.started && logger.log("stall", null, this.snap()));
+    this.wire(audio);
+    if (yt) this.wire(yt);
     document.addEventListener("visibilitychange", () => {
       if (!this.m) return;
       if (document.hidden) { this.hiddenSince = performance.now(); logger.log("visibility_hidden", null, this.snap()); }
       else {
-        if (this.hiddenSince !== null && !a.paused) this.m.hidden_sec += (performance.now() - this.hiddenSince) / 1000;
+        if (this.hiddenSince !== null && !this.a.paused) this.m.hidden_sec += (performance.now() - this.hiddenSince) / 1000;
         this.hiddenSince = null;
         logger.log("visibility_visible", null, this.snap());
       }
     });
+  }
+
+  /** Attach the metric listeners to one backend; events from an inactive backend are ignored. */
+  wire(a) {
+    const on = (type, fn) => a.addEventListener(type, () => { if (a === this.a) fn(); });
+    a.preload = "auto";
+    on("timeupdate", () => this.tick());
+    on("play", () => { this.m && this.m.started && logger.log("play", null, this.snap()); this.onControls && this.onControls(); });
+    on("pause", () => {
+      this.onControls && this.onControls();
+      if (!this.m || !this.m.started || a.ended || this.m.closing) return;
+      this.m.n_pauses++;
+      logger.log("pause", null, this.snap());
+    });
+    on("seeking", () => {
+      if (!this.m || this.m.replaying) return;
+      this.m.n_seeks++;
+      logger.log("seek", { from_sec: round(this.m.last), to_sec: round(a.currentTime) }, this.snap());
+    });
+    on("seeked", () => { if (this.m) { this.m.last = a.currentTime; this.m.replaying = false; } });
+    on("volumechange", () => { this.volumeChanged(); this.onControls && this.onControls(); });
+    on("ended", () => { logger.log("track_end", null, this.snap()); this.finish("ended"); });
+    on("error", () => {
+      if (!this.m || !a.getAttribute("src")) return;
+      logger.log("audio_error", { code: a.error && a.error.code, src: a.currentSrc }, this.snap());
+      this.finish("error");
+    });
+    on("waiting", () => this.m && this.m.started && logger.log("stall", null, this.snap()));
+  }
+
+  /** Pick the backend for a track, carrying volume/mute over and silencing the other backend. */
+  use(track) {
+    const next = track.youtube_id && this.yt ? this.yt : this.html;
+    if (next === this.a) return;
+    const prev = this.a;
+    next.volume = prev.volume; next.muted = prev.muted;   // while next is inactive: not logged as a user change
+    this.a = next;                                         // from now on prev's events are ignored
+    prev.pause();
   }
 
   snap() {
@@ -58,6 +80,7 @@ export class Player {
   /** Load and start a play returned by /pre or /advance. */
   async load(play) {
     this.play = play;
+    this.use(play.track);
     logger.setContext({ track_id: play.track.track_id, queue_position: play.queue_position });
     this.m = {
       started: false, closing: false, replaying: false, last: 0, listened: 0, max_pos: 0,
@@ -65,7 +88,7 @@ export class Player {
       vol_start: this.effVol(), vol_min: this.effVol(), started_at_ms: Date.now(),
     };
     this.hiddenSince = document.hidden ? performance.now() : null;
-    this.a.src = play.track.audio_url;
+    this.a.src = play.track.youtube_id && this.yt ? play.track.youtube_id : play.track.audio_url;
     logger.log("track_start", { title: play.track.title, up_next: play.up_next.map((t) => t.track_id) }, this.snap());
     try { await this.a.play(); this.m.started = true; }
     catch (e) { logger.log("autoplay_blocked", { msg: String(e) }, this.snap()); this.m.started = true; }
@@ -97,14 +120,17 @@ export class Player {
     }, 400);
   }
 
-  togglePause() { this.a.paused ? this.a.play() : this.a.pause(); }
+  togglePause() { this.a.paused ? this.a.play().catch(() => {}) : this.a.pause(); }
+
+  setVolume(v) { this.a.volume = v; if (this.a.muted && v > 0) this.a.muted = false; }
+  toggleMute() { this.a.muted = !this.a.muted; }
 
   replay() {
     if (!this.m) return;
     this.m.n_replays++; this.m.replaying = true;
     logger.log("replay", null, this.snap());
     this.a.currentTime = 0; this.m.last = 0;
-    this.a.play();
+    this.a.play().catch(() => {});
   }
 
   seekTo(frac) { const d = this.duration(); if (d) this.a.currentTime = Math.max(0, Math.min(d - 0.5, frac * d)); }
