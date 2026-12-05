@@ -107,8 +107,8 @@ def finalize_play(db: Session, sess: ListeningSession, fin: PlaySummary) -> Play
     return p
 
 
-def serve_next(db: Session, sess: ListeningSession, local_hour: float) -> dict:
-    dec = build_queue(db, sess, local_hour)
+def serve_next(db: Session, sess: ListeningSession, local_hour: float, keep: list[int] | None = None) -> dict:
+    dec = build_queue(db, sess, local_hour, keep)
     queue = json.loads(dec.queue)
     nxt = db.get(Track, queue[0]["track_id"])
     play = Play(session_id=sess.id, queue_position=dec.for_queue_position, track_id=nxt.track_id,
@@ -141,7 +141,8 @@ def health(db: Session = Depends(get_db)):
 @app.get("/api/config")
 def public_config():
     keys = ["consent_version", "consent_text", "session_minutes_target", "session_minutes_min",
-            "fit_probe_every_n_tracks", "onboarding_n_tracks", "onboarding_preview_sec", "mood_chip_conditions",
+            "fit_probe_every_n_tracks", "onboarding_n_tracks", "onboarding_min_ratings", "onboarding_preview_sec",
+            "queue_keep_seconds", "mood_chip_conditions",
             "pre_session", "fit_probe", "post_session"]
     out = {k: S[k] for k in keys}
     out["need_states"] = {k: v["label"] for k, v in S["need_states"].items()}
@@ -210,6 +211,9 @@ def onboarding_tracks(user_id: str, db: Session = Depends(get_db)):
 @app.post("/api/users/{user_id}/ratings")
 def save_ratings(user_id: str, body: RatingsIn, db: Session = Depends(get_db)):
     u = get_user(db, user_id)
+    need = int(S["onboarding_min_ratings"])
+    if len({r.track_id for r in body.ratings}) < need:
+        raise HTTPException(400, f"Please rate at least {need} songs")
     for r in body.ratings:
         if db.get(Track, r.track_id) is None:
             raise HTTPException(400, f"Unknown track {r.track_id}")
@@ -270,7 +274,8 @@ def advance(sid: str, body: AdvanceIn, db: Session = Depends(get_db)):
                 "track": track_out(db.get(Track, latest.track_id)),
                 "up_next": [track_out(db.get(Track, t)) for t in json.loads(s.current_queue)[1:]],
                 "probe_due": False}
-    return serve_next(db, s, body.local_hour)
+    keep = json.loads(s.current_queue)[1:] if body.keep_queue else None   # [0] is the track that just ended
+    return serve_next(db, s, body.local_hour, keep)
 
 
 @app.post("/api/sessions/{sid}/mood")
