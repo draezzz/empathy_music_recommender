@@ -197,7 +197,8 @@ plays["condition"] = plays["session_id"].map(cond)
 probe_by_pos = probes[~probes.skipped].set_index(["session_id", "queue_position"])["fit_rating"]
 plays["probe_fit_after"] = [probe_by_pos.get((a, b), np.nan) for a, b in zip(plays.session_id, plays.queue_position)]
 if not decisions.empty:
-    dsel = decisions.set_index("id")[["triggered", "inferred_state", "target_state", "lambda_used", "skip_prob", "confidence"]]
+    cols = ["triggered", "inferred_state", "target_state", "lambda_used", "skip_prob", "confidence", "queue_kept"]
+    dsel = decisions.set_index("id")[[c for c in cols if c in decisions.columns]]   # queue_kept: newer exports only
     plays = plays.merge(dsel.add_prefix("dec_"), left_on="decision_id", right_index=True, how="left")
 plays.drop(columns=["finished"]).to_csv(out / "plays_clean.csv", index=False)
 

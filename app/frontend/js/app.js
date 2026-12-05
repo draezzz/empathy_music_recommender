@@ -12,6 +12,8 @@ const player = new Player(document.getElementById("audio"), new YTAudio());
 const params = new URLSearchParams(location.search);
 const PILOT = params.get("pilot") === "1";
 const UID_KEY = "empathy_uid";
+const VOL_KEY = "empathy_volume";          // volume chosen in onboarding/player, reused next time
+const savedVolume = () => { const v = parseFloat(localStorage.getItem(VOL_KEY)); return Number.isFinite(v) ? v : 1; };
 const RING = 2 * Math.PI * 40;
 const BRAND = `<span class="logo-mark"><img src="img/logo-mark.svg" alt=""></span>`;
 
@@ -37,9 +39,10 @@ function render(html) {
  *  YouTube requires the embed to be visible and at least 200x200 px, hence the small corner card. */
 function makePreview() {
   const audio = new Audio();
-  let yt = null, box = null;
+  let yt = null, box = null, vol = savedVolume();
   const p = {
     onended: null,
+    setVolume(v) { vol = v; audio.volume = v; if (yt) yt.volume = v; },
     play(t, startSec = 0) {
       p.stop();
       if (t.youtube_id) {
@@ -48,12 +51,14 @@ function makePreview() {
         box.innerHTML = `<div class="yt-frame"></div><div class="yt-cap">${esc(t.title)} · ${esc(t.artist)}</div>`;
         document.body.append(box);
         yt = new YTAudio();
+        yt.volume = vol;
         yt.start = startSec;
         yt.onended = () => p.onended && p.onended();
         yt.attach(box.querySelector(".yt-frame")).catch(() => {});
         yt.src = t.youtube_id;
         yt.play().catch(() => {});        // if blocked, the visible embed can be tapped
       } else {
+        audio.volume = vol;
         audio.src = t.audio_url;
         audio.onloadedmetadata = () => { if (startSec) audio.currentTime = Math.min(startSec, Math.max(0, audio.duration - 1)); };
         audio.onended = () => p.onended && p.onended();
@@ -270,6 +275,7 @@ async function viewOnboarding() {
   const preview = makePreview();
   let current = null, started = 0, stopTimer = null;
   const n = data.tracks.length;
+  const need = Math.min(n, st.cfg.onboarding_min_ratings || 10);
 
   const stopPreview = () => {
     if (current !== null) listened.set(current, (listened.get(current) || 0) + (performance.now() - started) / 1000);
@@ -282,7 +288,7 @@ async function viewOnboarding() {
     <section class="hero">
       <span class="eyebrow">Step 1 · Your taste</span>
       <h1>Tell us what you like</h1>
-      <p>Tap ▶ for a short preview, then mark each track <b>Like</b> or <b>Not for me</b>. This sets your starting taste profile.</p>
+      <p>Tap ▶ for a short preview, then mark songs <b>Like</b> or <b>Nope</b>. Rate <b>at least ${need}</b>; more ratings give you better music. This sets your starting taste profile.</p>
     </section>
     <div class="tiles">
       ${data.tracks.map((t) => tile(t, `
@@ -292,10 +298,20 @@ async function viewOnboarding() {
         </div>`)).join("")}
     </div>
     <div class="sticky-bar">
-      <span><b id="count">0</b> / ${n}</span>
+      <span class="rate-label" id="ratelabel"><b id="count">0</b> rated · at least ${need}</span>
       <div class="progress"><div id="prog"></div></div>
+      <label class="sticky-vol" title="Preview volume">${icon("vol")}<input type="range" id="pvol" min="0" max="1" step="0.01" aria-label="Preview volume"></label>
       <button class="btn primary" id="done" disabled>Continue ${icon("arrow")}</button>
     </div>`);
+  const pvol = qs("#pvol");
+  pvol.value = savedVolume();
+  pvol.style.setProperty("--fill", `${pvol.value * 100}%`);
+  pvol.oninput = () => {
+    const v = +pvol.value;
+    preview.setVolume(v);
+    localStorage.setItem(VOL_KEY, v);
+    pvol.style.setProperty("--fill", `${v * 100}%`);
+  };
 
   onLeave = stopPreview;
   qsa(".play-fab").forEach((b) => (b.onclick = () => {
@@ -315,9 +331,12 @@ async function viewOnboarding() {
     item.querySelectorAll(".rate-btns .btn").forEach((x) => x.classList.toggle("on", x === b));
     item.classList.toggle("rated-like", v > 0);
     item.classList.toggle("rated-dislike", v < 0);
-    qs("#count").textContent = ratings.size;
-    qs("#prog").style.width = `${(100 * ratings.size) / n}%`;
-    qs("#done").disabled = ratings.size < n;
+    qs("#prog").style.width = `${Math.min(100, (100 * ratings.size) / need)}%`;
+    qs("#done").disabled = ratings.size < need;
+    qs("#ratelabel").classList.toggle("ready", ratings.size >= need);
+    qs("#ratelabel").innerHTML = ratings.size >= need
+      ? `${icon("check")} <b>${ratings.size}</b> rated · you can continue`
+      : `<b id="count">${ratings.size}</b> rated · at least ${need}`;
   }));
   qs("#done").onclick = async () => {
     stopPreview();
@@ -538,7 +557,11 @@ function viewPlayer() {
             <div class="mood-chips">${Object.entries(st.cfg.need_states).map(([k, l]) => `<button class="chip ${k === st.chip ? "on" : ""}" data-mood="${k}">${NEED_ICONS[k] || ""} ${esc(l)}</button>`).join("")}</div>
             <p class="dim" style="margin-top:.6rem">Applies from the next song.</p></section>` : ""}
 
-        <section class="card"><div class="card-h"><h3>Up next</h3></div><ol class="upnext" id="upnext"></ol></section>
+        <section class="card queue-card">
+          <div class="card-h"><h3>${icon("list")} Up next</h3>
+            <button class="btn small" id="qtoggle" aria-expanded="false" aria-controls="upnext">Show</button></div>
+          <ol class="upnext" id="upnext" hidden></ol>
+        </section>
 
         <div class="end-row">
           <button class="btn" id="finish" disabled>${icon("check")} Finish session</button>
@@ -549,11 +572,28 @@ function viewPlayer() {
 
   const a = player.a;
   if (player.yt) player.yt.destroy();               // the previous session's embed went away with the old view
+  const v0 = savedVolume();                          // start at the volume chosen during onboarding / last session
+  player.html.volume = v0;
+  if (player.yt) player.yt.volume = v0;
   qs("#vol").value = a.volume;
+  // Up Next is hidden by default. If it is open (or was closed only seconds ago) when the track changes, the app
+  // plays exactly the list the participant saw; otherwise it re-ranks first (see onTrackEnded).
+  st.queueOpen = false;
+  st.queueClosedAt = -Infinity;
+  const setQueue = (open) => {
+    st.queueOpen = open;
+    if (!open) st.queueClosedAt = performance.now();
+    qs("#upnext").hidden = !open;
+    qs("#qtoggle").textContent = open ? "Hide" : "Show";
+    qs("#qtoggle").setAttribute("aria-expanded", String(open));
+    logger.log(open ? "queue_open" : "queue_close",
+      open ? { shown: (st.play?.up_next || []).map((t) => t.track_id) } : null, player.snap());
+  };
+  qs("#qtoggle").onclick = () => setQueue(!st.queueOpen);
   qs("#pp").onclick = () => player.togglePause();
   qs("#next").onclick = () => player.next();
   qs("#replay").onclick = () => player.replay();
-  qs("#vol").oninput = (e) => player.setVolume(+e.target.value);
+  qs("#vol").oninput = (e) => { player.setVolume(+e.target.value); localStorage.setItem(VOL_KEY, e.target.value); };
   qs("#mute").onclick = () => player.toggleMute();
   qs("#seek").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); player.seekTo((e.clientX - r.left) / r.width); };
   qs("#finish").onclick = () => endSession("user_finished");
@@ -641,7 +681,10 @@ async function onTrackEnded(reason) {
   }
   if (st.listenedDone >= st.cfg.session_minutes_target * 60) { st.busy = false; return endSession("target_reached", fin); }
   try {
-    const next = await api(`/api/sessions/${st.session.session_id}/advance`, { finished: fin, local_hour: localHour() });
+    const keepMs = (st.cfg.queue_keep_seconds || 10) * 1000;
+    const keep = st.queueOpen || performance.now() - st.queueClosedAt < keepMs;   // participant saw the list
+    const next = await api(`/api/sessions/${st.session.session_id}/advance`,
+      { finished: fin, local_hour: localHour(), keep_queue: keep });
     await startPlay(next);
     if (next.probe_due) showProbe(prev);
   } catch (e) {
@@ -712,9 +755,12 @@ function viewPost() {
         <div class="items">${ps.items.map((it) => `
           <fieldset class="item" data-id="${it.id}">
             <legend>${esc(it.text)}</legend>
-            <div class="likert">${Array.from({ length: sc.max - sc.min + 1 }, (_, i) => sc.min + i).map((v) => `
-              <label class="lk-radio"><input type="radio" name="${it.id}" value="${v}"><span>${v}</span></label>`).join("")}</div>
-            <div class="likert-ends"><span>${esc(sc.low)}</span><span>${esc(sc.high)}</span></div>
+            <div class="likert-row">
+              <span class="lk-end lk-low">${esc(sc.low)}</span>
+              <div class="likert">${Array.from({ length: sc.max - sc.min + 1 }, (_, i) => sc.min + i).map((v) => `
+                <label class="lk-radio"><input type="radio" name="${it.id}" value="${v}"><span>${v}</span></label>`).join("")}</div>
+              <span class="lk-end">${esc(sc.high)}</span>
+            </div>
           </fieldset>`).join("")}</div></div>
       <div class="q-section">${qLabel(4, ps.open_question)}<textarea id="open" rows="3" maxlength="4000" placeholder="Optional"></textarea></div>
       <div class="q-section"><button class="btn primary block" id="send" disabled>Submit ${icon("arrow")}</button></div>

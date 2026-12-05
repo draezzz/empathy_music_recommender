@@ -59,6 +59,8 @@ class PlaySummary(BaseModel):
 class AdvanceIn(BaseModel):
     finished: PlaySummary
     local_hour: float = Field(ge=0, lt=24)
+    # True when the participant has the Up Next list open (or had it open seconds ago): play what they saw
+    keep_queue: bool = False
 
 
 class EndIn(BaseModel):
