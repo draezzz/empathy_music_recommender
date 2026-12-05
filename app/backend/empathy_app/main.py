@@ -55,8 +55,9 @@ def now():
 
 def track_out(t: Track) -> dict:
     return {"track_id": t.track_id, "title": t.title or f"Track {t.track_id}", "artist": t.artist or "Unknown artist",
-            "genre": t.genre_top, "license": t.license, "duration": t.duration,
-            "audio_url": f"{config.AUDIO_BASE_URL}/{t.audio_path}"}
+            "genre": t.genre_top, "license": t.license, "duration": t.duration, "origin": t.origin or "",
+            "youtube_id": t.youtube_id or None,
+            "audio_url": f"{config.AUDIO_BASE_URL}/{t.audio_path}" if t.audio_path else None}
 
 
 def get_user(db: Session, user_id: str) -> User:
