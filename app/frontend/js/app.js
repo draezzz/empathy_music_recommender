@@ -4,10 +4,11 @@
 import { api, localHour, tzOffsetMin } from "./api.js";
 import { logger } from "./logger.js";
 import { Player } from "./player.js";
+import { YTAudio } from "./yt-audio.js";
 import { NEED_ICONS, artStyle, icon, shell } from "./ui.js";
 
 const $app = document.getElementById("app");
-const player = new Player(document.getElementById("audio"));
+const player = new Player(document.getElementById("audio"), new YTAudio());
 const params = new URLSearchParams(location.search);
 const PILOT = params.get("pilot") === "1";
 const UID_KEY = "empathy_uid";
@@ -26,7 +27,47 @@ const qs = (sel, root = $app) => root.querySelector(sel);
 const qsa = (sel, root = $app) => [...root.querySelectorAll(sel)];
 const art = (id, cls = "art") => `<div class="${cls}" style="${artStyle(id)}"></div>`;
 
-function render(html) { $app.innerHTML = `<div class="view">${html}</div>`; window.scrollTo(0, 0); }
+let onLeave = null;          // cleanup for the current view (e.g. stop a preview), run on the next render
+function render(html) {
+  if (onLeave) { const f = onLeave; onLeave = null; f(); }
+  $app.innerHTML = `<div class="view">${html}</div>`; window.scrollTo(0, 0);
+}
+
+/** Short previews (onboarding, "Your music"): <audio> for local files, a floating YouTube embed otherwise.
+ *  YouTube requires the embed to be visible and at least 200x200 px, hence the small corner card. */
+function makePreview() {
+  const audio = new Audio();
+  let yt = null, box = null;
+  const p = {
+    onended: null,
+    play(t, startSec = 0) {
+      p.stop();
+      if (t.youtube_id) {
+        box = document.createElement("div");
+        box.className = "yt-preview";
+        box.innerHTML = `<div class="yt-frame"></div><div class="yt-cap">${esc(t.title)} · ${esc(t.artist)}</div>`;
+        document.body.append(box);
+        yt = new YTAudio();
+        yt.start = startSec;
+        yt.onended = () => p.onended && p.onended();
+        yt.attach(box.querySelector(".yt-frame")).catch(() => {});
+        yt.src = t.youtube_id;
+        yt.play().catch(() => {});        // if blocked, the visible embed can be tapped
+      } else {
+        audio.src = t.audio_url;
+        audio.onloadedmetadata = () => { if (startSec) audio.currentTime = Math.min(startSec, Math.max(0, audio.duration - 1)); };
+        audio.onended = () => p.onended && p.onended();
+        audio.play().catch(() => {});
+      }
+    },
+    stop() {
+      audio.pause();
+      if (yt) { yt.destroy(); yt = null; }
+      if (box) { box.remove(); box = null; }
+    },
+  };
+  return p;
+}
 
 function musicUnlocked() {
   const s = st.status;
@@ -122,7 +163,7 @@ function tile(t, extra = "") {
   return `
     <div class="tile" data-id="${t.track_id}">
       <div class="art-wrap">${art(t.track_id)}
-        <button class="play-fab" data-id="${t.track_id}" data-src="${esc(t.audio_url)}" aria-label="Preview ${esc(t.title)}">${icon("play")}</button>
+        <button class="play-fab" data-id="${t.track_id}" aria-label="Preview ${esc(t.title)}">${icon("play")}</button>
       </div>
       <div><div class="title" title="${esc(t.title)}">${esc(t.title)}</div>
         <div class="sub">${esc(t.artist)}${t.genre ? " · " + esc(t.genre) : ""}</div></div>
@@ -225,13 +266,14 @@ async function viewOnboarding() {
   let data;
   try { data = await api(`/api/users/${st.userId}/onboarding`); } catch (e) { return showError(e.message, viewOnboarding); }
   const ratings = new Map(), listened = new Map();
-  const preview = new Audio();
+  const byId = new Map(data.tracks.map((t) => [t.track_id, t]));
+  const preview = makePreview();
   let current = null, started = 0, stopTimer = null;
   const n = data.tracks.length;
 
   const stopPreview = () => {
     if (current !== null) listened.set(current, (listened.get(current) || 0) + (performance.now() - started) / 1000);
-    preview.pause(); clearTimeout(stopTimer);
+    preview.stop(); clearTimeout(stopTimer);
     qsa(".play-fab").forEach((b) => { b.innerHTML = icon("play"); b.classList.remove("playing"); });
     current = null;
   };
@@ -255,14 +297,14 @@ async function viewOnboarding() {
       <button class="btn primary" id="done" disabled>Continue ${icon("arrow")}</button>
     </div>`);
 
+  onLeave = stopPreview;
   qsa(".play-fab").forEach((b) => (b.onclick = () => {
     const id = +b.dataset.id;
     if (current === id) { stopPreview(); return; }
     stopPreview();
     current = id; started = performance.now();
-    preview.src = b.dataset.src;
-    preview.onloadedmetadata = () => { preview.currentTime = Math.min(preview.duration * 0.3, Math.max(0, preview.duration - data.preview_sec)); };
-    preview.play().catch(() => {});
+    const t = byId.get(id), d = t.duration || 0;
+    preview.play(t, Math.min(d * 0.3, Math.max(0, d - data.preview_sec)));
     b.innerHTML = icon("pause"); b.classList.add("playing");
     logger.log("onboarding_preview", { track_id: id });
     stopTimer = setTimeout(stopPreview, data.preview_sec * 1000);
@@ -389,23 +431,27 @@ async function viewDone(isPreview = false) {
   try { data = await api(`/api/users/${st.userId}/my-music`); }
   catch (e) { qs("#mymusic").remove(); return; }
 
+  const all = [...data.enjoyed, ...data.new];
+  const where = all.some((t) => t.youtube_id) ? "Find them on YouTube or your usual music app." : "Find them on freemusicarchive.org.";
+  const lic = (t) => t.youtube_id ? (t.origin === "opm" ? "OPM" : "") : t.license;
   const block = (title, sub, tracks) => !tracks.length ? "" : `
     <section class="card"><div class="card-h"><div><h2>${title}</h2><p class="dim">${sub}</p></div></div>
-      <div class="tiles">${tracks.map((t) => tile(t, `<div class="lic">${esc(t.license)}</div>`)).join("")}</div></section>`;
+      <div class="tiles">${tracks.map((t) => tile(t, `<div class="lic">${esc(lic(t))}</div>`)).join("")}</div></section>`;
   qs("#mymusic").outerHTML = `<div id="mymusic" class="view">
     ${block("Songs you enjoyed", "Tracks you played through or rated highly during the study.", data.enjoyed)}
-    ${block("You might also like", "New picks based on everything you told us. Find them on freemusicarchive.org.", data.new)}</div>`;
+    ${block("You might also like", `New picks based on everything you told us. ${where}`, data.new)}</div>`;
 
-  const preview = new Audio();
+  const byId = new Map(all.map((t) => [String(t.track_id), t]));
+  const preview = makePreview();
   let playing = null;
   const reset = () => qsa(".play-fab").forEach((b) => { b.innerHTML = icon("play"); b.classList.remove("playing"); });
-  preview.onended = () => { reset(); playing = null; };
+  preview.onended = () => { preview.stop(); reset(); playing = null; };
+  onLeave = () => preview.stop();
   qsa(".play-fab").forEach((b) => (b.onclick = () => {
     reset();
-    if (playing === b.dataset.id) { preview.pause(); playing = null; return; }
+    if (playing === b.dataset.id) { preview.stop(); playing = null; return; }
     playing = b.dataset.id;
-    preview.src = b.dataset.src;
-    preview.play().catch(() => {});
+    preview.play(byId.get(b.dataset.id));
     b.innerHTML = icon("pause"); b.classList.add("playing");
     logger.log("my_music_play", { track_id: +b.dataset.id });
   }));
@@ -455,6 +501,7 @@ function viewPlayer() {
       <section class="card now-card">
         <div class="now-bg" id="nowbg"></div>
         <div class="now-art spin" id="art">♪</div>
+        <div class="now-video" id="video" hidden></div>
         <div><div class="now-title" id="title">Loading…</div><div class="now-artist" id="artist"></div><div class="license" id="license"></div></div>
         <div class="seek-wrap"><div class="seek" id="seek" role="slider" aria-label="Seek"><div id="seekfill"></div></div>
           <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div></div>
@@ -501,12 +548,13 @@ function viewPlayer() {
     </div>`);
 
   const a = player.a;
+  if (player.yt) player.yt.destroy();               // the previous session's embed went away with the old view
   qs("#vol").value = a.volume;
   qs("#pp").onclick = () => player.togglePause();
   qs("#next").onclick = () => player.next();
   qs("#replay").onclick = () => player.replay();
-  qs("#vol").oninput = (e) => { a.volume = +e.target.value; if (a.muted && a.volume > 0) a.muted = false; };
-  qs("#mute").onclick = () => { a.muted = !a.muted; };
+  qs("#vol").oninput = (e) => player.setVolume(+e.target.value);
+  qs("#mute").onclick = () => player.toggleMute();
   qs("#seek").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); player.seekTo((e.clientX - r.left) / r.width); };
   qs("#finish").onclick = () => endSession("user_finished");
   qs("#early").onclick = () => { if (confirm("Stop this session now? You'll still answer a few short questions.")) endSession("user_early"); };
@@ -521,7 +569,7 @@ function viewPlayer() {
     } catch (e) { toast(e.message); }
   }));
 
-  a.onplay = a.onpause = a.onvolumechange = updateControls;
+  player.onControls = updateControls;
   player.onTick = updateProgress;
   player.onEnded = onTrackEnded;
   updateControls();
@@ -559,7 +607,10 @@ function renderTrack(play) {
   const t = play.track;
   qs("#title").textContent = t.title;
   qs("#artist").textContent = t.artist + (t.genre ? " · " + t.genre : "");
-  qs("#license").textContent = t.license ? `Free Music Archive · ${t.license}` : "";
+  qs("#license").textContent = t.youtube_id ? "Streaming via YouTube" : t.license ? `Free Music Archive · ${t.license}` : "";
+  qs("#art").hidden = !!t.youtube_id;
+  qs("#video").hidden = !t.youtube_id;
+  if (t.youtube_id && player.yt && !player.yt.attached) player.yt.attach(qs("#video")).catch((e) => toast(e.message));
   qs("#art").setAttribute("style", artStyle(t.track_id));
   qs("#art").textContent = "";
   qs("#nowbg").setAttribute("style", artStyle(t.track_id));

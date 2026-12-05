@@ -1,6 +1,6 @@
 {
   "_comment": "Study 2 settings. Edit wording and thresholds here; no code change needed. Bump consent_version whenever the consent text changes.",
-  "consent_version": "v1-2026-11",
+  "consent_version": "v2-2026-12",
   "conditions": ["A", "B", "C"],
   "latin_square": [["A", "B", "C"], ["B", "C", "A"], ["C", "A", "B"]],
   "session_minutes_target": 13,
@@ -76,6 +76,6 @@
     "What we record: the songs you play, when you press play, pause, next or seek, your in-browser volume setting, the time of day, and your answers. We do not record your name, email, microphone, location, or anything outside this page.",
     "You are identified only by a random participant ID shown on the next screen. Write it down if you want to withdraw later; we cannot link it to you otherwise.",
     "Taking part is voluntary. You can stop at any time by closing the page, and you can ask for your data to be deleted by sending us your participant ID.",
-    "Music is from the Free Music Archive under Creative Commons licenses. Artist and license are shown for every track."
+    "Songs are well-known Western and Filipino (OPM) tracks played through an embedded YouTube player in privacy-enhanced mode, so YouTube receives the usual technical information a website video sends (such as your IP address). YouTube may occasionally show an ad; we do not choose or control ads. Title and artist are shown for every song."
   ]
 }
