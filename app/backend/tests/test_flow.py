@@ -189,3 +189,15 @@ def test_visible_queue_is_played_in_order(client):
     nxt = client.post(f"/api/sessions/{sid}/advance", json={"finished": summary(play, "ended", 1.0),
                                                             "local_hour": 22, "keep_queue": False}).json()
     assert nxt["track"]["track_id"] != play["track"]["track_id"]
+
+
+def test_abandoned_sessions_do_not_count_as_done(client):
+    """Reloading mid-session and starting again abandons the open session; it must not count as finished."""
+    uid, cfg = onboard(client)
+    for _ in range(3):                                   # three started-but-abandoned sessions
+        sid = client.post("/api/sessions", json={"user_id": uid, "local_hour": 10}).json()["session_id"]
+        client.post(f"/api/sessions/{sid}/pre", json={"need_state": "focus", "valence": 0, "arousal": 0, "local_hour": 10})
+    client.post("/api/sessions", json={"user_id": uid, "local_hour": 10})   # abandons the third
+    s = client.get(f"/api/users/{uid}").json()
+    assert s["sessions_done"] == 0, s
+    assert client.get(f"/api/users/{uid}/my-music").status_code == 403   # consistent with the status

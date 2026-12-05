@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import config
@@ -126,6 +126,14 @@ def serve_next(db: Session, sess: ListeningSession, local_hour: float, keep: lis
     }
 
 
+def completed_sessions(db: Session, user_id: str) -> int:
+    """Sessions that really finished. Abandoned ones (left mid-session, then a new one started) do not count;
+    end_reason NULL is treated as not abandoned (SQL `!=` would silently drop NULLs)."""
+    return db.scalar(select(func.count()).select_from(ListeningSession).where(
+        ListeningSession.user_id == user_id, ListeningSession.status == "done",
+        or_(ListeningSession.end_reason.is_(None), ListeningSession.end_reason != "abandoned"))) or 0
+
+
 def current_play(db: Session, sess: ListeningSession) -> Play | None:
     return db.scalars(select(Play).where(Play.session_id == sess.id).order_by(Play.queue_position.desc())).first()
 
@@ -171,10 +179,9 @@ def user_status(user_id: str, db: Session = Depends(get_db)):
     u = get_user(db, user_id)
     sessions = db.scalars(select(ListeningSession).where(ListeningSession.user_id == u.id)
                           .order_by(ListeningSession.started_at)).all()
-    done = [s for s in sessions if s.status == "done"]
     open_ = [s for s in sessions if s.status != "done"]
     return {"user_id": u.id, "onboarding_done": u.onboarding_done, "is_pilot": u.is_pilot,
-            "sessions_done": len(done), "sessions_total": len(u.condition_order),
+            "sessions_done": completed_sessions(db, u.id), "sessions_total": len(u.condition_order),
             "open_session": ({"session_id": open_[-1].id, "status": open_[-1].status} if open_ else None)}
 
 
@@ -182,9 +189,7 @@ def user_status(user_id: str, db: Session = Depends(get_db)):
 def my_music(user_id: str, db: Session = Depends(get_db)):
     """End-of-study takeaway. Locked until every session is done (pilots: after at least one)."""
     u = get_user(db, user_id)
-    done = db.scalar(select(func.count()).select_from(ListeningSession)
-                     .where(ListeningSession.user_id == u.id, ListeningSession.status == "done",
-                            ListeningSession.end_reason != "abandoned"))
+    done = completed_sessions(db, u.id)
     if done < (1 if u.is_pilot else len(u.condition_order)):
         raise HTTPException(403, "Available after your last session")
     r = end_of_study_music(db, u)
@@ -336,9 +341,7 @@ def post_session(sid: str, body: PostIn, db: Session = Depends(get_db)):
     s.status = "done"
     db.commit()
     u = db.get(User, s.user_id)
-    done = db.scalar(select(func.count()).select_from(ListeningSession)
-                     .where(ListeningSession.user_id == u.id, ListeningSession.status == "done",
-                            ListeningSession.end_reason != "abandoned"))
+    done = completed_sessions(db, u.id)
     return {"ok": True, "sessions_done": done, "sessions_total": len(u.condition_order)}
 
 
