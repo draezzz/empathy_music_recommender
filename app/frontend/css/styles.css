@@ -303,6 +303,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
   .sticky-bar .progress { order: 5; flex-basis: 100%; }
   .sticky-vol input { width: 80px; }
   .likert-row { grid-template-columns: 3.6rem minmax(0, 1fr) 3.6rem; gap: .45rem; }
+  .va-grid { width: min(50vw, 230px); }
+  .va-label.side { width: 3.6rem; font-size: .7rem; }
   .lk-end { font-size: .7rem; }
   .topbar-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .98rem; }
   .pid-chip { padding: .2rem; }
