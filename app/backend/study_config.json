@@ -68,6 +68,7 @@
       {"id": "empathy_2",     "dv": "empathy",      "text": "The music adjusted to my state in a way that felt considerate."},
       {"id": "satisfaction",  "dv": "satisfaction", "text": "Overall, I am satisfied with the music I got."},
       {"id": "effort",        "dv": "effort",       "text": "I had to put in a lot of effort to get suitable music.", "reverse": true},
+      {"id": "unobtrusive",   "dv": "unobtrusiveness", "text": "I was able to stay focused on my activity without thinking about the music player."},
       {"id": "continue",      "dv": "willingness",  "text": "I would keep listening with this app in a similar moment."}
     ],
     "open_question": "Anything that felt especially right or wrong about the music? (optional)"

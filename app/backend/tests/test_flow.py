@@ -91,7 +91,8 @@ def test_full_three_sessions(client):
         client.post(f"/api/sessions/{sid}/end", json={"finished": summary(play, "session_end", 0.3),
                                                       "reason": "target_reached"})
         answers = {i["id"]: 4 for i in cfg["post_session"]["items"]}
-        r = client.post(f"/api/sessions/{sid}/post", json={"need_state": "no_change", "valence": 0.3,
+        assert "unobtrusive" in answers                  # new item is part of the questionnaire
+        r = client.post(f"/api/sessions/{sid}/post", json={"valence": 0.3,                # no post-session need question
                                                           "arousal": -0.2, "answers": answers}).json()
         assert r["sessions_done"] == k + 1
     assert client.post("/api/sessions", json={"user_id": uid, "local_hour": 10}).status_code == 409
