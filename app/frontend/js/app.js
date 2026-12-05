@@ -748,10 +748,9 @@ function viewPost() {
       <p>A few quick questions about this session, then you're done for now.</p>
     </section>
     <section class="card">
-      <div class="q-section">${qLabel(1, st.cfg.pre_session.need_question)}${needOptions("need")}</div>
-      <div class="q-section">${qLabel(2, "How do you feel right now?")}
+      <div class="q-section">${qLabel(1, "How do you feel right now?")}
         <div class="grid-2"><p class="muted">Tap the spot that matches you best now.</p><div id="va"></div></div></div>
-      <div class="q-section">${qLabel(3, "How much do you agree?")}
+      <div class="q-section">${qLabel(2, "How much do you agree?")}
         <div class="items">${ps.items.map((it) => `
           <fieldset class="item" data-id="${it.id}">
             <legend>${esc(it.text)}</legend>
@@ -762,18 +761,18 @@ function viewPost() {
               <span class="lk-end">${esc(sc.high)}</span>
             </div>
           </fieldset>`).join("")}</div></div>
-      <div class="q-section">${qLabel(4, ps.open_question)}<textarea id="open" rows="3" maxlength="4000" placeholder="Optional"></textarea></div>
+      <div class="q-section">${qLabel(3, ps.open_question)}<textarea id="open" rows="3" maxlength="4000" placeholder="Optional"></textarea></div>
       <div class="q-section"><button class="btn primary block" id="send" disabled>Submit ${icon("arrow")}</button></div>
     </section>`);
   const grid = vaGrid("Post-session feeling");
   qs("#va").append(grid.el);
   const answers = () => Object.fromEntries(ps.items.map((it) => [it.id, +(qs(`input[name="${it.id}"]:checked`)?.value || 0)]));
-  const check = () => (qs("#send").disabled = !(qs("input[name=need]:checked") && grid.value() && Object.values(answers()).every((v) => v > 0)));
+  const check = () => (qs("#send").disabled = !(grid.value() && Object.values(answers()).every((v) => v > 0)));
   qs(".view").addEventListener("change", check);
   grid.el.addEventListener("change", check);
   qs("#send").onclick = async () => {
     qs("#send").disabled = true;
-    const body = { need_state: qs("input[name=need]:checked").value, ...grid.value(), answers: answers(),
+    const body = { ...grid.value(), answers: answers(),
                    open_text: qs("#open").value.trim() || null, client_ts_ms: Date.now() };
     try {
       const r = await api(`/api/sessions/${st.session.session_id}/post`, body);

@@ -34,7 +34,7 @@ python analysis/train_need_state.py analysis/data/processed/<export-folder>
 
 | File | One row per | Use |
 |---|---|---|
-| `sessions_clean.csv` | participant × condition | **Phase 8 statistics.** DVs `dv_fit`, `dv_empathy`, `dv_satisfaction`, `dv_effort` (higher = more effort), `dv_willingness`, `dv_overall_positive` (effort reverse-coded), `probe_fit_mean`, pre/post valence-arousal and their change, skip rates, `control_actions_per_track` (effort from logs), `order_position` (order effects), one-hot `cond_*`, `act_*`, `ctx_*`, `pre_need_*` |
+| `sessions_clean.csv` | participant × condition | **Phase 8 statistics.** DVs `dv_fit`, `dv_empathy`, `dv_satisfaction`, `dv_effort` (higher = more effort), `dv_willingness`, `dv_unobtrusiveness` (could stay focused on their activity), `dv_overall_positive` (effort reverse-coded), `probe_fit_mean`, pre/post valence-arousal and their change, skip rates, `control_actions_per_track` (effort from logs), `order_position` (order effects), one-hot `cond_*`, `act_*`, `ctx_*`, `pre_need_*` |
 | `plays_clean.csv` | track played | per-track behaviour + the decision that chose it + the fit rating that followed |
 | `probes_clean.csv` | fit probe | in-session fit ratings |
 | `decisions_features.csv` | recommender decision | live features + labels for `train_need_state.py` |
