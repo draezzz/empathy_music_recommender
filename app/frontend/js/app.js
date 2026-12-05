@@ -90,7 +90,7 @@ function frame(active, mode, title) {
         return;
       }
       if (id === active) return;
-      if (id === "home") routeUser();
+      if (id === "home") routeUser(true);
       else if (id === "music") viewDone();
       else if (id === "about") viewAbout();
     },
@@ -189,12 +189,13 @@ async function boot() {
   await routeUser();
 }
 
-async function routeUser() {
+/** toHome: the Home button was pressed, so show Home even when every session is finished. */
+async function routeUser(toHome = false) {
   let s;
   try { s = await api(`/api/users/${encodeURIComponent(st.userId)}`); }
   catch (e) {
     if (e.status === 404) { localStorage.removeItem(UID_KEY); st.userId = null; return viewConsent("That participant ID was not found."); }
-    return showError(e.message, routeUser);
+    return showError(e.message, () => routeUser(toHome));
   }
   st.status = s;
   logger.setContext({ user_id: st.userId, session_id: null, condition: null, track_id: null, queue_position: null });
@@ -204,7 +205,7 @@ async function routeUser() {
     logger.setContext({ session_id: st.session.session_id });
     return viewPost();
   }
-  if (s.sessions_done >= s.sessions_total && !s.is_pilot) return viewDone();
+  if (s.sessions_done >= s.sessions_total && !s.is_pilot && !toHome) return viewDone();
   viewHome(s);
 }
 
@@ -355,6 +356,7 @@ function viewHome(s) {
   frame("home", "free", "Home");
   const done = s.sessions_done, total = s.sessions_total, n = Math.min(done + 1, total);
   const allDone = done >= total;
+  const finished = allDone && !s.is_pilot;          // real participant with every session done: nothing to start
   const mins = st.cfg.session_minutes_target;
   const sessions = Array.from({ length: total }, (_, i) => {
     const cls = i < done ? "done" : i === done ? "next" : "later";
@@ -365,29 +367,37 @@ function viewHome(s) {
 
   render(`
     <section class="hero">
+      ${finished ? `
+      <span class="eyebrow">All ${total} sessions done</span>
+      <h1>You've finished the study 🎉</h1>
+      <p>Thank you for taking part! Your songs from the study are waiting in <b>Your music</b>.</p>
+      <div class="hero-actions">
+        <button class="btn white" id="seemusic">${icon("music")} See your music</button>
+      </div>` : `
       <span class="eyebrow">${allDone ? "Pilot · extra session" : `Session ${n} of ${total}`}</span>
       <h1>${done === 0 ? "Ready for your first listening session?" : "Ready for your next listening session?"}</h1>
       <p>Start when you'd normally have music on: studying, commuting, winding down. Keep doing your thing; we'll handle the music.</p>
       <div class="hero-actions">
         <button class="btn white" id="start">${icon("play")} Start session</button>
         <span class="pill">${icon("clock")} about ${mins} min</span>
-      </div>
+      </div>`}
       <div class="hero-art">${art(101)}${art(202)}</div>
     </section>
     <div class="grid-3">${sessions}</div>
-    <section class="card">
+    ${finished ? "" : `<section class="card">
       <div class="card-h"><h3>How it works</h3></div>
       <div class="grid-3">
         <div class="tip"><span class="ic-box">${icon("listen")}</span><div><b>Use it like any music app</b><p class="dim">Pause, skip, replay or change the volume whenever you like.</p></div></div>
         <div class="tip"><span class="ic-box">${icon("sliders")}</span><div><b>Quick check-ins</b><p class="dim">A one-tap 1–5 question every few songs, plus short questions before and after.</p></div></div>
         <div class="tip"><span class="ic-box">${icon("clock")}</span><div><b>Different moments</b><p class="dim">${done > 0 ? "If you can, do this session at a different time or day than the last one." : "Each session works best at a real listening moment of your day."}</p></div></div>
       </div>
-    </section>
+    </section>`}
     ${PILOT ? `<section class="card pilot-card"><span class="pill warn">Pilot</span>
         <label>Condition <select id="cond"><option value="">assigned</option><option>A</option><option>B</option><option>C</option></select></label>
         ${done > 0 ? `<button class="link" id="enddemo">Preview the end-of-study screen</button>` : ""}</section>` : ""}`);
 
   if (qs("#enddemo")) qs("#enddemo").onclick = () => viewDone(true);
+  if (finished) { qs("#seemusic").onclick = () => viewDone(); return; }
   qs("#start").onclick = async () => {
     qs("#start").disabled = true;
     try {
