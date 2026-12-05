@@ -85,7 +85,7 @@ class ProbeIn(BaseModel):
 
 
 class PostIn(BaseModel):
-    need_state: NeedState
+    need_state: NeedState | None = None     # no longer asked after the session (only before); kept for old clients
     valence: float = Field(ge=-1, le=1)
     arousal: float = Field(ge=-1, le=1)
     answers: dict[str, int]
