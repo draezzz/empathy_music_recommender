@@ -38,7 +38,7 @@ class User(Base):
 
 class Track(Base):
     __tablename__ = "tracks"
-    track_id: Mapped[int] = mapped_column(Integer, primary_key=True)        # FMA track id
+    track_id: Mapped[int] = mapped_column(Integer, primary_key=True)        # FMA track id, or a catalog row id
     title: Mapped[str] = mapped_column(String(300), default="")
     artist: Mapped[str] = mapped_column(String(300), default="")
     genre_top: Mapped[str] = mapped_column(String(100), default="")
@@ -53,7 +53,9 @@ class Track(Base):
     tempo: Mapped[float] = mapped_column(Float)
     valence: Mapped[float] = mapped_column(Float)
     quad: Mapped[int] = mapped_column(Integer)                              # energy x valence quadrant 0-3
-    audio_path: Mapped[str] = mapped_column(String(64))                     # e.g. 014/014391.mp3
+    audio_path: Mapped[str] = mapped_column(String(64), default="")         # e.g. 014/014391.mp3; "" for YouTube tracks
+    youtube_id: Mapped[str | None] = mapped_column(String(32), default="")  # set -> streamed via the YouTube IFrame player
+    origin: Mapped[str | None] = mapped_column(String(16), default="")      # catalog segment: "opm" / "western" ("" for FMA)
 
 
 class Rating(Base):
