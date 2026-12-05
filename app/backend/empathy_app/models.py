@@ -150,6 +150,7 @@ class Decision(Base):
     inferred_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     target_state: Mapped[str | None] = mapped_column(String(16), nullable=True)   # state actually steered toward
     lambda_used: Mapped[float] = mapped_column(Float, default=0)
+    queue_kept: Mapped[bool] = mapped_column(Boolean, default=False)      # played the Up Next list the user saw
     reason: Mapped[str] = mapped_column(Text, default="")
     queue: Mapped[str] = mapped_column(Text)                               # JSON [{track_id, score, ...}]
 

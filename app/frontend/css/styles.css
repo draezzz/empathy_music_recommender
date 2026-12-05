@@ -162,7 +162,19 @@ details.returning summary { cursor: pointer; }
 .rate-btns .like.on { background: var(--grad); border-color: transparent; color: #fff; }
 .rate-btns .dislike.on { background: rgba(255, 255, 255, .1); border-color: var(--muted); }
 .sticky-bar { position: sticky; bottom: 1rem; z-index: 5; display: flex; align-items: center; gap: 1rem; padding: .8rem .8rem .8rem 1.2rem; border-radius: 999px; background: rgba(31, 26, 59, .92); border: 1px solid var(--line); backdrop-filter: blur(12px); box-shadow: var(--shadow); }
-.sticky-bar .progress { flex: 1; }
+.sticky-bar .progress { flex: 1; min-width: 60px; }
+.rate-label { white-space: nowrap; }
+.rate-label.ready { color: var(--ok); display: inline-flex; align-items: center; gap: .35rem; }
+.rate-label.ready .ic { width: 16px; height: 16px; }
+.sticky-vol { display: flex; align-items: center; gap: .45rem; color: var(--muted); }
+.sticky-vol input { width: 110px; flex: none; }
+.queue-card .card-h { margin-bottom: 0; }
+.upnext[hidden] { display: none; }          /* .upnext sets display:grid, which would override [hidden] */
+.queue-card .upnext:not([hidden]) { margin-top: .9rem; }
+.likert-row { clear: both; width: 100%; display: grid; grid-template-columns: minmax(4.5rem, 7rem) minmax(0, 1fr) minmax(4.5rem, 7rem); align-items: center; gap: .8rem; margin-top: .5rem; }
+.likert-row .likert { margin-top: 0; }
+.lk-end { font-size: .8rem; color: var(--muted); line-height: 1.25; }
+.lk-low { text-align: right; }
 .has-tabbar .sticky-bar { bottom: 5.4rem; }
 
 /* ---------------------------------------------------------------- questionnaires */
@@ -287,6 +299,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
   .now-card { padding: 1.4rem; }
   .grid-2 { grid-template-columns: 1fr; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+  .sticky-bar { flex-wrap: wrap; border-radius: 22px; gap: .6rem; }
+  .sticky-bar .progress { order: 5; flex-basis: 100%; }
+  .sticky-vol input { width: 80px; }
+  .likert-row { grid-template-columns: 3.6rem minmax(0, 1fr) 3.6rem; gap: .45rem; }
+  .lk-end { font-size: .7rem; }
   .topbar-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .98rem; }
   .pid-chip { padding: .2rem; }
   .pid-chip .pid-text { display: none; }

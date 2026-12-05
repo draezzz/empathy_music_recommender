@@ -157,8 +157,13 @@ def infer_state(feats: dict, skip_prob: float | None, pool: Pool) -> tuple[bool,
 
 
 # ---------------------------------------------------------------- queue building
-def build_queue(db: Session, sess: ListeningSession, local_hour: float) -> Decision:
-    """Decide the track for the next queue position and the visible Up Next list; stores a Decision row."""
+def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: list[int] | None = None) -> Decision:
+    """Decide the track for the next queue position and the visible Up Next list; stores a Decision row.
+
+    keep: the Up Next list the participant was looking at. Those tracks stay first, in the same order, so the song
+    they saw as "next" is the one that plays; the ranking only fills the free slots. The features, inference and
+    steering are still computed and logged as usual (queue_kept marks that the visible order won).
+    """
     pool = get_pool(db)
     user = db.get(User, sess.user_id)
     ratings = db.scalars(select(Rating).where(Rating.user_id == user.id)).all()
@@ -214,15 +219,22 @@ def build_queue(db: Session, sess: ListeningSession, local_hour: float) -> Decis
     taste = taste_scores(pool, cand, list(liked | completed), list(disliked))
     fit = target_fit(pool, cand, target)
     score = lam * fit + (1 - lam) * taste - penalty
-    picks = mmr(pool, cand, score, int(config.STUDY["up_next_length"]))
+    n_queue = int(config.STUDY["up_next_length"])
+    picks = mmr(pool, cand, score, n_queue)
 
-    queue = [{"track_id": int(pool.ids[cand[i]]), "score": round(float(score[i]), 4),
-              "taste": round(float(taste[i]), 4), "fit": round(float(fit[i]), 4)} for i in picks]
+    row = {int(pool.ids[c]): j for j, c in enumerate(cand)}               # track id -> index into cand / scores
+    kept = [t for t in dict.fromkeys(keep or []) if t in row][:n_queue]   # still playable, in the order shown
+    order = kept + [int(pool.ids[cand[i]]) for i in picks if int(pool.ids[cand[i]]) not in kept]
+    if kept:
+        reason += f" | kept visible queue ({len(kept)} tracks)"
+    queue = [{"track_id": t, "score": round(float(score[row[t]]), 4), "taste": round(float(taste[row[t]]), 4),
+              "fit": round(float(fit[row[t]]), 4), "kept": t in kept} for t in order[:n_queue]]
     public_feats = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in feats.items()}
     dec = Decision(
         session_id=sess.id, for_queue_position=len(plays) + 1, condition=sess.condition,
         features=json.dumps(public_feats), skip_prob=skip_prob, triggered=triggered, confidence=conf,
         inferred_state=inferred, target_state=target, lambda_used=lam, reason=reason, queue=json.dumps(queue),
+        queue_kept=bool(kept),
     )
     db.add(dec)
     sess.current_queue = json.dumps([q["track_id"] for q in queue])

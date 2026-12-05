@@ -7,6 +7,8 @@
   "session_minutes_min": 10,
   "fit_probe_every_n_tracks": 4,
   "onboarding_n_tracks": 20,
+  "onboarding_min_ratings": 10,
+  "queue_keep_seconds": 10,
   "onboarding_preview_sec": 20,
   "up_next_length": 5,
   "mood_chip_conditions": ["C"],

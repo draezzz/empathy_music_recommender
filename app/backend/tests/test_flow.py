@@ -154,3 +154,38 @@ def test_my_music_locked_until_done(client):
 
 def test_admin_requires_token(client):
     assert client.get("/api/admin/summary").status_code == 401
+
+
+def test_onboarding_needs_minimum_ratings(client):
+    cfg = client.get("/api/config").json()
+    need = cfg["onboarding_min_ratings"]
+    uid = client.post("/api/users", json={"consent": True, "consent_version": cfg["consent_version"]}).json()["user_id"]
+    tracks = client.get(f"/api/users/{uid}/onboarding").json()["tracks"]
+    few = [{"track_id": t["track_id"], "rating": 1} for t in tracks[:need - 1]]
+    assert client.post(f"/api/users/{uid}/ratings", json={"ratings": few}).status_code == 400
+    enough = [{"track_id": t["track_id"], "rating": 1} for t in tracks[:need]]
+    assert client.post(f"/api/users/{uid}/ratings", json={"ratings": enough}).status_code == 200
+
+
+def test_visible_queue_is_played_in_order(client):
+    """Up Next open -> the song shown next is the one that plays; closed -> the queue is re-ranked."""
+    uid, _ = onboard(client)
+    sid = client.post("/api/sessions", json={"user_id": uid, "local_hour": 22}).json()["session_id"]
+    play = client.post(f"/api/sessions/{sid}/pre", json={"need_state": "wind_down", "valence": 0, "arousal": 0,
+                                                         "local_hour": 22}).json()
+    for i in range(4):                                   # skips + volume drop: B/C would steer on re-rank
+        shown = [t["track_id"] for t in play["up_next"]]
+        nxt = client.post(f"/api/sessions/{sid}/advance", json={
+            "finished": summary(play, "next", 0.1, v0=0.8, v1=0.4), "local_hour": 22, "keep_queue": True}).json()
+        assert nxt["track"]["track_id"] == shown[0], "kept queue must play the song shown as next"
+        assert [t["track_id"] for t in nxt["up_next"]][:len(shown) - 1] == shown[1:], "visible order must not change"
+        play = nxt
+    from empathy_app.db import SessionLocal
+    from empathy_app.models import Decision
+    with SessionLocal() as db:
+        decs = db.query(Decision).filter_by(session_id=sid).order_by(Decision.id).all()
+        assert [d.queue_kept for d in decs] == [False, True, True, True, True]
+    # closed queue: allowed to re-rank (no assertion on order, only that it still serves a fresh track)
+    nxt = client.post(f"/api/sessions/{sid}/advance", json={"finished": summary(play, "ended", 1.0),
+                                                            "local_hour": 22, "keep_queue": False}).json()
+    assert nxt["track"]["track_id"] != play["track"]["track_id"]
