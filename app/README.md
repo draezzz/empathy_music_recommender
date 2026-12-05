@@ -86,7 +86,7 @@ The FMA tracks are Creative Commons but unknown to participants. The study pool 
 
 ```powershell
 pip install ytmusicapi requests
-$env:YOUTUBE_API_KEY="..."
+$env:YOUTUBE_API_KEY="AIzaSyA0_wc2Qp9dEAs1TKB4h10iIAdmoPZ2828"
 python scripts/build_pop_pool.py --source <dataset.csv> --source <universal_top_spotify_songs.csv> --source <tracks_features.csv> --out data/pool_final.csv
 python scripts/check_pool_coverage.py data/pool_final.csv
 python scripts/load_pool.py data/pool_final.csv --replace      # only before any real session

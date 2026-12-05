@@ -3,9 +3,8 @@
 //
 //   const yt = new YTAudio();
 //   await yt.attach(containerEl);   // creates the visible embed (YouTube requires >= 200x200 px, keep it on screen)
-//   yt.src = "dQw4w9WgXcQ";          // set a video id (loaded by the next play(), like <audio> with preload)
+//   yt.src = "dQw4w9WgXcQ";          // cue a video id (does not start it)
 //   await yt.play();                 // rejects if the browser blocks autoplay
-// Serve the page from a hostname (localhost, a domain): YouTube refuses embeds on raw-IP origins (error 150).
 //
 // Events dispatched: play, pause, ended, waiting, error, timeupdate (250 ms poll), seeking, seeked, volumechange.
 // on<event> handler properties (yt.onended = ...) are supported too.
@@ -49,8 +48,6 @@ export class YTAudio extends EventTarget {
     this.preload = "auto";    // accepted for interface parity
     this._poll = null;
     this._playWaiters = [];
-    this._pending = false;    // src set but not yet loaded into the embed
-    this._loading = false;    // loaded, new video not playing yet: ignore the previous video's time/duration
   }
 
   // ------------------------------------------------------------ embed lifecycle
@@ -64,7 +61,7 @@ export class YTAudio extends EventTarget {
         host: HOST, width: "100%", height: "100%",
         playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, modestbranding: 1, fs: 0, iv_load_policy: 3 },
         events: {
-          onReady: () => { this._applyVolume(); resolve(); },
+          onReady: () => { this._applyVolume(); if (this.id) this._cue(); resolve(); },
           onStateChange: (e) => this._state(e.data),
           onError: (e) => this._error(e.data),
         },
@@ -80,7 +77,6 @@ export class YTAudio extends EventTarget {
     this._settlePlay(false);
     if (this.yt) { try { this.yt.destroy(); } catch (_) { /* already gone */ } }
     this.yt = null; this.ready = null; this._want = false;
-    if (this.id) this._pending = true;             // a later attach() + play() reloads it
   }
 
   get attached() { return !!this.yt; }
@@ -89,32 +85,29 @@ export class YTAudio extends EventTarget {
   get src() { return this.id; }
   set src(id) {
     this.id = id || ""; this._t = this.start; this.ended = false; this.error = null; this._want = false;
-    this._pending = !!this.id; this._loading = false;
     this._settlePlay(false);
-    if (this.yt && this.yt.pauseVideo) this.yt.pauseVideo();   // stop the previous video until play()
+    if (this.ready) this.ready.then(() => this.id && this._cue());
   }
   get currentSrc() { return this.id ? `https://youtu.be/${this.id}` : ""; }
   getAttribute(name) { return name === "src" ? this.id || null : null; }
   removeAttribute(name) {
     if (name !== "src") return;
-    this.id = ""; this._want = false; this._pending = false; this._loading = false; this._settlePlay(false);
+    this.id = ""; this._want = false; this._settlePlay(false);
     if (this.yt && this.yt.stopVideo) this.yt.stopVideo();
   }
-  load() { /* the video is loaded by play() */ }
+  load() { /* src setter already cues */ }
 
   get paused() { return !this._want; }
   get currentTime() { return this._t; }
   set currentTime(v) {
     v = Math.max(0, +v || 0);
-    this._t = v; this._seekUntil = performance.now() + 1500; this.ended = false;
     this.dispatch("seeking");
-    if (this._pending || this._loading) this.start = v;              // not loaded yet: start there instead
-    else if (this.yt && this.yt.seekTo) this.yt.seekTo(v, true);
+    this._t = v; this._seekUntil = performance.now() + 1500; this.ended = false;
+    if (this.yt && this.yt.seekTo) this.yt.seekTo(v, true);
     this.dispatch("seeked");
   }
   get duration() {
-    if (this._pending || this._loading || !this.yt || !this.yt.getDuration) return NaN;
-    const d = this.yt.getDuration();
+    const d = this.yt && this.yt.getDuration ? this.yt.getDuration() : 0;
     return d > 0 ? d : NaN;
   }
 
@@ -145,15 +138,9 @@ export class YTAudio extends EventTarget {
       if (st === S.UNSTARTED || st === S.CUED) {
         this._want = false; this.dispatch("pause");
         this._settlePlay(false, new Error("Playback did not start (autoplay blocked?)"));
-      } else this._settlePlay(true);               // buffering or an ad: playback is under way
+      }
     }, AUTOPLAY_WAIT_MS);
-    if (this._pending) {                           // first play of this src: one atomic load-and-play
-      this._pending = false; this._loading = true;
-      this.yt.loadVideoById({ videoId: this.id, startSeconds: this.start || 0 });
-    } else {
-      this.yt.playVideo();
-      if (this.yt.getPlayerState() === S.PLAYING) this._settlePlay(true);
-    }
+    this.yt.playVideo();
     try { await started; } finally { clearTimeout(timer); }
   }
 
@@ -170,6 +157,11 @@ export class YTAudio extends EventTarget {
     if (typeof h === "function") h.call(this, ev);
   }
 
+  _cue() {
+    if (!this.yt || !this.yt.cueVideoById) return;
+    this.yt.cueVideoById({ videoId: this.id, startSeconds: this.start || 0 });
+  }
+
   _applyVolume() {
     if (!this.yt || !this.yt.setVolume) return;
     this.yt.setVolume(Math.round(this._vol * 100));
@@ -182,20 +174,17 @@ export class YTAudio extends EventTarget {
   }
 
   _tick() {
-    if (!this.yt || !this.yt.getCurrentTime || !this.id || this._pending || this._loading) return;
+    if (!this.yt || !this.yt.getCurrentTime || !this.id) return;
     const t = this.yt.getCurrentTime() || 0;
     if (performance.now() < this._seekUntil && Math.abs(t - this._t) > 1.5) return;   // seek not applied yet
     if (t !== this._t) { this._t = t; this.dispatch("timeupdate"); }
   }
 
   _state(s) {
-    if (this._pending) return;                     // stale event from the previous video
     if (s === S.PLAYING) {
-      this._loading = false; this._seekUntil = 0;
+      this._seekUntil = 0;
       this._settlePlay(true);
       if (!this._want) { this._want = true; this.dispatch("play"); }   // started from inside the embed
-    } else if (this._loading) {
-      return;                                       // UNSTARTED / BUFFERING / CUED while the new video loads
     } else if (s === S.PAUSED) {
       if (this._want) { this._want = false; this.dispatch("pause"); } // paused from inside the embed
     } else if (s === S.BUFFERING) {
@@ -213,7 +202,7 @@ export class YTAudio extends EventTarget {
     // 2 bad id, 5 HTML5 player error, 100 removed/private, 101/150 owner disallows embedding
     this.error = { code };
     this._want = false;
-    this._settlePlay(false);                       // reported through the error event, not as autoplay_blocked
+    this._settlePlay(false, new Error(`YouTube error ${code}`));
     this.dispatch("error");
   }
 }

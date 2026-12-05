@@ -334,20 +334,49 @@ def main():
             chosen.append(rec); used.add(r.key); per_artist[r.primary] = per_artist.get(r.primary, 0) + 1; taken += 1
         return taken
 
+    chosen, per_artist = [], {}
     for seg, mask in segments.items():
         pool = df[mask].sort_values("rank", ascending=False)
         quads = sorted(pool["quad"].unique())
         nq = max(1, len(quads))
+        per_q = {q: quota[seg] // max(1, len(quads)) + (1 if i < quota[seg] % max(1, len(quads)) else 0) for i, q in enumerate(quads)}
         got = 0
         for i, q in enumerate(quads):
             need = quota[seg] // nq + (1 if i < quota[seg] % nq else 0)
             taken = take(pool[pool.quad == q], need, seg, f"{seg} q{q}")
+        for q in quads:
+            cell = pool[pool.quad == q]
+            need, taken = per_q[q], 0
+            cands = []
+            for _, r in cell.iterrows():                          # artist cap, then oversample for YouTube losses
+                if per_artist.get(r.primary, 0) + sum(c.primary == r.primary for c in cands) >= args.max_per_artist:
+                    continue
+                cands.append(r)
+                if len(cands) >= need * (1 if yt is None else args.oversample) + 2:
+                    break
+            if yt:
+                ids = {}
+                for i, r in enumerate(cands, 1):
+                    ids[r.key] = yt.candidates(r.title, r.artists[0], r.duration)
+                    if i % 25 == 0:
+                        print(f"    {seg} q{q}: searched {i}/{len(cands)}"); yt.save()
+                yt.save()
+                yt.verify([v for vs in ids.values() for v in vs])
+            for r in cands:
+                if taken >= need or per_artist.get(r.primary, 0) >= args.max_per_artist:
+                    continue
+                vid = yt.choose(ids[r.key], r.duration) if yt else ""
+                if yt and not vid:
+                    continue
+                rec = r.to_dict(); rec["youtube_id"] = vid; rec["segment"] = seg
+                chosen.append(rec); per_artist[r.primary] = per_artist.get(r.primary, 0) + 1; taken += 1
             got += taken
             print(f"  {seg:<12} quad {q}: {taken}/{need} (from {int((pool.quad == q).sum()):,} eligible)")
         if got < quota[seg]:                                    # fill short quadrants from the rest of the segment
             extra = take(pool, quota[seg] - got, seg, f"{seg} fill")
             got += extra
             print(f"  {seg:<12} fill from other quadrants: +{extra}")
+            print(f"  {seg:<12} quad {q}: {taken}/{need} (from {len(cell):,} eligible)")
         if got < quota[seg]:
             print(f"  ! {seg}: only {got}/{quota[seg]} - loosen filters or add sources")
 
@@ -371,4 +400,5 @@ def main():
 
 
 if __name__ == "__main__":
+    main()
     main()
