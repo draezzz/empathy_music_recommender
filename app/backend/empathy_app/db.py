@@ -44,6 +44,7 @@ def init_db():
 _MIGRATIONS = [
     ("users", "baseline_by_context", "TEXT"),   # NULL is read as {}
     ("decisions", "queue_kept", "BOOLEAN DEFAULT 0"),
+    ("sessions", "last_active_at", "TIMESTAMP"),      # NULL -> started_at is used
     ("tracks", "youtube_id", "VARCHAR(32)"),    # NULL/"" = self-hosted audio (FMA / dev pool)
     ("tracks", "origin", "VARCHAR(16)"),
 ]

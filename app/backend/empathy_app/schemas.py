@@ -40,7 +40,8 @@ class PreIn(BaseModel):
 class PlaySummary(BaseModel):
     """Sent by the browser when a track ends (Next pressed, audio ended, or session ended)."""
     play_id: int
-    end_reason: Literal["next", "ended", "session_end", "error"]   # only "next" can count as a skip
+    # only "next" can count as a skip; "suspend" = participant signed out / closed the page mid-song
+    end_reason: Literal["next", "ended", "session_end", "error", "suspend"]
     started_at_ms: int | None = None
     ended_at_ms: int | None = None
     duration_sec: float | None = None
@@ -68,6 +69,15 @@ class QueueRefreshIn(BaseModel):
     local_hour: float = Field(ge=0, lt=24)
     vol_start: float | None = Field(default=None, ge=0, le=1)   # volume when the current song started
     vol_now: float | None = Field(default=None, ge=0, le=1)
+
+
+class SuspendIn(BaseModel):
+    """Sign out / page closed mid-session: save the song playing now so the session can be resumed."""
+    finished: PlaySummary | None = None
+
+
+class ResumeIn(BaseModel):
+    local_hour: float = Field(ge=0, lt=24)
 
 
 class EndIn(BaseModel):
