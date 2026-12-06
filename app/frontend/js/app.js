@@ -83,6 +83,7 @@ function musicUnlocked() {
 function frame(active, mode, title) {
   shell({
     active, mode, title, userId: mode === "hidden" ? null : st.userId, musicUnlocked: musicUnlocked(),
+    onSignOut: signOut,
     onNav: (id, locked) => {
       if (locked) {
         if (mode === "locked") return toast("Please finish this step first.");
@@ -95,6 +96,27 @@ function frame(active, mode, title) {
       else if (id === "about") viewAbout();
     },
   });
+}
+
+/** Forget this browser's participant (their data stays on the server) and go back to the start screen. */
+function signOut() {
+  if (!st.userId) return viewConsent();
+  if (!confirm(`Sign out of ${st.userId}?
+
+Write this ID down first. You can continue later by entering it on the start screen.`)) return;
+  logger.log("sign_out");
+  logger.flush();                                     // events already carry this ID, so they still upload
+  localStorage.removeItem(UID_KEY);
+  st.userId = null; st.status = null; st.session = null; st.play = null;
+  logger.setContext({ user_id: null, session_id: null, condition: null, track_id: null, queue_position: null });
+  viewConsent();
+}
+
+/** "c9wyr9", "P C9WYR9", "pc9wyr9" -> "P-C9WYR9" */
+function normalizeId(raw) {
+  let v = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (v.length === 7 && v[0] === "P") v = v.slice(1);
+  return v ? `P-${v}` : "";
 }
 
 function showError(msg, retry) {
@@ -228,9 +250,14 @@ function viewConsent(note) {
         <div class="consent">${st.cfg.consent_text.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
         <label class="check"><input type="checkbox" id="agree"> I am 18 or older, I have read the information above, and I agree to take part.</label>
         <button class="btn primary block" id="go" disabled>I agree, let's start ${icon("arrow")}</button>
-        <details class="returning"><summary>I already have a participant ID</summary>
-          <div class="row"><input id="pid" placeholder="P-XXXXXX" autocomplete="off" maxlength="8"><button class="btn" id="resume">Continue</button></div>
-        </details>
+        <section class="returning-box" aria-labelledby="ret-h">
+          <h3 id="ret-h">Already taking part?</h3>
+          <p class="muted">Enter your participant ID to continue where you left off.</p>
+          <div class="row">
+            <input id="pid" placeholder="P-XXXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" aria-label="Participant ID">
+            <button class="btn primary" id="resume">Continue ${icon("arrow")}</button>
+          </div>
+        </section>
       </div>
     </div>`);
   qs("#agree").onchange = (e) => (qs("#go").disabled = !e.target.checked);
@@ -245,11 +272,13 @@ function viewConsent(note) {
       viewId();
     } catch (e) { qs("#go").disabled = false; showError(e.message); }
   };
-  qs("#resume").onclick = () => {
-    const v = qs("#pid").value.trim().toUpperCase();
-    if (!v) return;
+  const resume = () => {
+    const v = normalizeId(qs("#pid").value);
+    if (!v) return qs("#pid").focus();
     st.userId = v; localStorage.setItem(UID_KEY, v); routeUser();
   };
+  qs("#resume").onclick = resume;
+  qs("#pid").onkeydown = (e) => { if (e.key === "Enter") resume(); };
 }
 
 function viewId() {
@@ -429,7 +458,13 @@ function viewAbout() {
     <section class="card">
       <div class="card-h"><h3>About this study</h3></div>
       ${st.cfg.consent_text.map((p) => `<p class="muted">${esc(p)}</p>`).join("")}
+    </section>
+    <section class="card signout-card">
+      <div><h3>${icon("logout")} Sign out</h3>
+        <p class="muted">Leave this participant on this device. Your answers stay saved; enter your ID on the start screen to continue later.</p></div>
+      <button class="btn" id="signout-about">${icon("logout")} Sign out</button>
     </section>`);
+  qs("#signout-about").onclick = signOut;
 }
 
 // ---------------------------------------------------------------- end of study + "Your music"

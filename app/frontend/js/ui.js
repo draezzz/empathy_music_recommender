@@ -20,6 +20,7 @@ const P = {
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   arrow: '<path d="M5 12h14M13 5l7 7-7 7"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 
 export function icon(name, cls = "") {
@@ -52,7 +53,8 @@ const NAV = [
  *   mode "locked": only the active item is usable (during a session or questionnaire)
  *   mode "free":   normal navigation
  */
-export function shell({ active = null, mode = "free", title = "", userId = null, musicUnlocked = false, onNav = () => {} }) {
+export function shell({ active = null, mode = "free", title = "", userId = null, musicUnlocked = false, onNav = () => {},
+                        onSignOut = null }) {
   const shellEl = document.getElementById("shell");
   shellEl.classList.toggle("no-nav", mode === "hidden");
   document.body.classList.toggle("has-tabbar", mode === "free");   // phones: no tab bar while navigation is locked
@@ -73,6 +75,9 @@ export function shell({ active = null, mode = "free", title = "", userId = null,
     el.innerHTML = mode === "hidden" ? "" : items;
     el.querySelectorAll(".nav-item").forEach((b) => (b.onclick = () => onNav(b.dataset.nav, b.classList.contains("locked"))));
   }
-  document.getElementById("sidefoot").innerHTML = mode === "locked"
-    ? `<div class="side-note">${icon("lock")} Navigation pauses during a session so nothing gets lost.</div>` : "";
+  const foot = document.getElementById("sidefoot");
+  foot.innerHTML = mode === "locked"
+    ? `<div class="side-note">${icon("lock")} Navigation pauses during a session so nothing gets lost.</div>`
+    : mode === "free" && onSignOut ? `<button class="nav-item signout" id="signout">${icon("logout")}<span>Sign out</span></button>` : "";
+  if (foot.querySelector("#signout")) foot.querySelector("#signout").onclick = onSignOut;
 }
