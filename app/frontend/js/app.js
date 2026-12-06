@@ -209,7 +209,8 @@ function vaGrid(name) {
     const c = val || { valence: 0, arousal: 0 };
     set(c.valence + d[0], c.arousal + d[1]);
   });
-  return { el: wrap, value: () => val && { valence: +val.valence.toFixed(3), arousal: +val.arousal.toFixed(3) } };
+  return { el: wrap, value: () => val && { valence: +val.valence.toFixed(3), arousal: +val.arousal.toFixed(3) },
+           restore: (v) => { if (v && Number.isFinite(v.valence) && Number.isFinite(v.arousal)) set(v.valence, v.arousal); } };
 }
 
 function needOptions(name) {
@@ -413,9 +414,10 @@ async function viewOnboarding() {
     logger.log("onboarding_preview", { track_id: id });
     stopTimer = setTimeout(stopPreview, data.preview_sec * 1000);
   }));
-  qsa(".rate-btns .btn").forEach((b) => (b.onclick = () => {
-    const item = b.closest(".tile"), id = +item.dataset.id, v = +b.dataset.v;
+  const showRating = (item, v) => {
+    const id = +item.dataset.id;
     ratings.set(id, v);
+    const b = item.querySelector(v > 0 ? ".like" : ".dislike");
     item.querySelectorAll(".rate-btns .btn").forEach((x) => x.classList.toggle("on", x === b));
     item.classList.toggle("rated-like", v > 0);
     item.classList.toggle("rated-dislike", v < 0);
@@ -425,6 +427,18 @@ async function viewOnboarding() {
     qs("#ratelabel").innerHTML = ratings.size >= need
       ? `${icon("check")} <b>${ratings.size}</b> rated · you can continue`
       : `<b id="count">${ratings.size}</b> rated · at least ${need}`;
+  };
+  // Ratings saved earlier (signed out / reloaded mid-onboarding) come back already marked.
+  for (const [id, v] of Object.entries(data.ratings || {})) {
+    const item = qs(`.tile[data-id="${id}"]`);
+    if (item) showRating(item, v);
+  }
+  qsa(".rate-btns .btn").forEach((b) => (b.onclick = () => {
+    const item = b.closest(".tile"), id = +item.dataset.id, v = +b.dataset.v;
+    showRating(item, v);
+    // Saved right away, so nothing is lost if the participant signs out before pressing Continue.
+    api(`/api/users/${st.userId}/rate`, { track_id: id, rating: v, preview_listened_sec: +(listened.get(id) || 0).toFixed(1) })
+      .catch(() => {});
   }));
   qs("#done").onclick = async () => {
     stopPreview();
@@ -595,9 +609,22 @@ function viewPre() {
     </section>`);
   const grid = vaGrid("Pre-session feeling");
   qs("#va").append(grid.el);
+  // Draft kept in this browser, so signing out / reloading before "Start listening" keeps the answers.
+  const DRAFT = `empathy_pre_${st.session.session_id}`;
+  const draft = JSON.parse(localStorage.getItem(DRAFT) || "null");
+  if (draft) {
+    if (draft.need) { const r = qs(`input[name=need][value="${draft.need}"]`); if (r) r.checked = true; }
+    if (draft.act) { const r = [...qsa("input[name=act]")].find((x) => x.value === draft.act); if (r) r.checked = true; }
+    grid.restore(draft.va);
+  }
+  const saveDraft = () => localStorage.setItem(DRAFT, JSON.stringify({
+    need: qs("input[name=need]:checked")?.value || null, act: qs("input[name=act]:checked")?.value || null, va: grid.value() }));
+  qs(".view").addEventListener("change", saveDraft);
+  grid.el.addEventListener("change", saveDraft);
   const check = () => (qs("#go").disabled = !(qs("input[name=need]:checked") && grid.value()));
   qs(".view").addEventListener("change", check);
   grid.el.addEventListener("change", check);
+  check();                                           // a restored draft may already be complete
   qs("#go").onclick = async () => {
     qs("#go").disabled = true;
     const body = {
@@ -607,6 +634,7 @@ function viewPre() {
     try {
       const first = await api(`/api/sessions/${st.session.session_id}/pre`, body);
       logger.log("pre_submit", body);
+      localStorage.removeItem(DRAFT);
       st.chip = st.session.show_mood_chip ? body.need_state : null;
       st.listenedDone = 0; st.errors = 0; st.ending = false;
       viewPlayer();
