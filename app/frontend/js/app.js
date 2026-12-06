@@ -590,12 +590,17 @@ function viewPlayer() {
   // plays exactly the list the participant saw; otherwise it re-ranks first (see onTrackEnded).
   st.queueOpen = false;
   st.queueClosedAt = -Infinity;
-  const setQueue = (open) => {
+  const setQueue = async (open) => {
+    // Reopened after a while (or first time this song): re-rank first, so the list reflects what happened since.
+    // Within the keep window (just closed and reopened) the participant sees the same list.
+    const stale = open && performance.now() - st.queueClosedAt > (st.cfg.queue_keep_seconds || 10) * 1000;
     st.queueOpen = open;
     if (!open) st.queueClosedAt = performance.now();
     qs("#upnext").hidden = !open;
     qs("#qtoggle").textContent = open ? "Hide" : "Show";
     qs("#qtoggle").setAttribute("aria-expanded", String(open));
+    if (open && stale && !st.busy) await refreshQueue();
+    if (!st.queueOpen) return;                         // closed again while refreshing
     logger.log(open ? "queue_open" : "queue_close",
       open ? { shown: (st.play?.up_next || []).map((t) => t.track_id) } : null, player.snap());
   };
@@ -664,10 +669,37 @@ function renderTrack(play) {
   qs("#art").setAttribute("style", artStyle(t.track_id));
   qs("#art").textContent = "";
   qs("#nowbg").setAttribute("style", artStyle(t.track_id));
-  qs("#upnext").innerHTML = play.up_next.map((u, i) => `
+  renderUpNext(play.up_next);
+  updateProgress();
+}
+
+function renderUpNext(list) {
+  qs("#upnext").innerHTML = list.map((u, i) => `
     <li><span class="n">${i + 1}</span>${art(u.track_id)}
       <div class="meta"><div class="title">${esc(u.title)}</div><div class="sub">${esc(u.artist)}</div></div></li>`).join("");
-  updateProgress();
+}
+
+/** Mid-song re-rank of Up Next (the playing song is not affected). */
+async function refreshQueue() {
+  const play = st.play;
+  if (!play || !qs("#upnext")) return;
+  const before = play.up_next.map((t) => t.track_id);
+  qs("#upnext").classList.add("updating");
+  qs("#qtoggle").disabled = true;
+  try {
+    const r = await api(`/api/sessions/${st.session.session_id}/queue`, {
+      local_hour: localHour(),
+      vol_start: player.m ? player.m.vol_start : null,
+      vol_now: player.m ? player.effVol() : null,
+    });
+    if (st.play !== play) return;                      // the song changed meanwhile: that list is already newer
+    play.up_next = r.up_next;
+    renderUpNext(r.up_next);
+    logger.log("queue_refresh", { before, after: r.up_next.map((t) => t.track_id), changed: r.changed,
+      target_state: r.target_state ?? null, lambda_used: r.lambda_used ?? null }, player.snap());
+  } catch (_) { /* keep the current list */ } finally {
+    if (qs("#upnext")) { qs("#upnext").classList.remove("updating"); qs("#qtoggle").disabled = false; }
+  }
 }
 
 async function startPlay(play) {

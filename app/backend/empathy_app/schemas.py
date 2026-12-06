@@ -63,6 +63,13 @@ class AdvanceIn(BaseModel):
     keep_queue: bool = False
 
 
+class QueueRefreshIn(BaseModel):
+    """Participant reopened Up Next after a while: re-rank the list mid-song (the playing song is unaffected)."""
+    local_hour: float = Field(ge=0, lt=24)
+    vol_start: float | None = Field(default=None, ge=0, le=1)   # volume when the current song started
+    vol_now: float | None = Field(default=None, ge=0, le=1)
+
+
 class EndIn(BaseModel):
     finished: PlaySummary | None = None
     reason: Literal["target_reached", "user_finished", "user_early", "error"] = "target_reached"

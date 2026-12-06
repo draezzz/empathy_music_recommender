@@ -23,8 +23,10 @@ STUDY1_FEATURES = [
 
 
 def compute_features(plays: list[Play], baseline_skip: float, local_hour: float,
-                     liked: set[int], disliked: set[int]) -> dict:
-    """plays: finished plays of this session in order (oldest first). The last one is the 'current' track."""
+                     liked: set[int], disliked: set[int], live_volume: tuple[float, float] | None = None) -> dict:
+    """plays: finished plays of this session in order (oldest first). The last one is the 'current' track.
+    live_volume: (volume at start, volume now) of the track still playing, used when the Up Next list is refreshed
+    mid-song so a volume move counts before the song ends. Skip features never use the unfinished track."""
     W = int(config.SEED["rolling_window_tracks"])
     min_skips = int(config.SEED["skip_burst_min_skips"])
     if not plays:
@@ -45,6 +47,10 @@ def compute_features(plays: list[Play], baseline_skip: float, local_hour: float,
     vols = [(q.vol_start, q.vol_end) for q in win if q.vol_start is not None and q.vol_end is not None]
     vol_delta = (vols[-1][1] - vols[0][0]) if vols else 0.0
     vol_drops = sum(1 for a, b in vols if b < a - 0.02)
+    if live_volume is not None:
+        live_start, live_now = live_volume
+        vol_delta = live_now - (vols[0][0] if vols else live_start)
+        vol_drops += int(live_now < live_start - 0.02)
 
     gap = 0.0
     if len(plays) >= 2 and cur.started_at_ms and plays[-2].started_at_ms:
