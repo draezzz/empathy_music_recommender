@@ -104,13 +104,17 @@ def target_fit(pool: Pool, cand: np.ndarray, state: str | None) -> np.ndarray:
     return 1 - np.clip(np.mean(dists, axis=0) / 0.3, 0, 1)
 
 
-def mmr(pool: Pool, cand: np.ndarray, scores: np.ndarray, n: int) -> list[int]:
+def mmr(pool: Pool, cand: np.ndarray, scores: np.ndarray, n: int, prior_rows: list[int] | None = None) -> list[int]:
+    """prior_rows: pool rows already picked before this list (the song playing now, for a mid-song refresh), so
+    the variety penalty treats them as chosen and an unchanged situation reproduces the same list."""
     lam = float(RK["mmr_lambda"])
     top = np.argsort(-scores)[: max(n * 20, 50)]   # re-rank a shortlist for speed
     chosen: list[int] = []
+    prior = list(prior_rows or [])
     while top.size and len(chosen) < n:
-        if chosen:
-            red = _cos(pool.z[cand[top]], pool.z[cand[chosen]]).max(1)
+        rows = [int(cand[c]) for c in chosen] + prior
+        if rows:
+            red = _cos(pool.z[cand[top]], pool.z[rows]).max(1)
             val = lam * scores[top] - (1 - lam) * red
         else:
             val = scores[top]
@@ -157,12 +161,17 @@ def infer_state(feats: dict, skip_prob: float | None, pool: Pool) -> tuple[bool,
 
 
 # ---------------------------------------------------------------- queue building
-def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: list[int] | None = None) -> Decision:
+def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: list[int] | None = None,
+                persist: bool = True, live_volume: tuple[float, float] | None = None,
+                after_track: int | None = None) -> Decision:
     """Decide the track for the next queue position and the visible Up Next list; stores a Decision row.
 
     keep: the Up Next list the participant was looking at. Those tracks stay first, in the same order, so the song
     they saw as "next" is the one that plays; the ranking only fills the free slots. The features, inference and
     steering are still computed and logged as usual (queue_kept marks that the visible order won).
+
+    persist=False: a mid-song refresh of the visible Up Next list. Nothing is stored and the session queue is left
+    to the caller; live_volume adds the volume move of the song still playing.
     """
     pool = get_pool(db)
     user = db.get(User, sess.user_id)
@@ -173,7 +182,7 @@ def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: li
     plays = db.scalars(select(Play).where(Play.session_id == sess.id, Play.end_reason.is_not(None))
                        .order_by(Play.queue_position)).all()
     baseline, ctx, ctx_n = get_baseline(user, sess.start_hour_local)
-    feats = compute_features(plays, baseline, local_hour, liked, disliked)
+    feats = compute_features(plays, baseline, local_hour, liked, disliked, live_volume)
     feats["baseline_context"], feats["baseline_context_sessions"] = ctx, ctx_n
     completed = {p.track_id for p in plays if (p.played_pct or 0) >= RK["completed_played_pct"]}
 
@@ -220,7 +229,8 @@ def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: li
     fit = target_fit(pool, cand, target)
     score = lam * fit + (1 - lam) * taste - penalty
     n_queue = int(config.STUDY["up_next_length"])
-    picks = mmr(pool, cand, score, n_queue)
+    picks = mmr(pool, cand, score, n_queue,
+                [pool.index[after_track]] if after_track is not None and after_track in pool.index else None)
 
     row = {int(pool.ids[c]): j for j, c in enumerate(cand)}               # track id -> index into cand / scores
     kept = [t for t in dict.fromkeys(keep or []) if t in row][:n_queue]   # still playable, in the order shown
@@ -236,9 +246,10 @@ def build_queue(db: Session, sess: ListeningSession, local_hour: float, keep: li
         inferred_state=inferred, target_state=target, lambda_used=lam, reason=reason, queue=json.dumps(queue),
         queue_kept=bool(kept),
     )
-    db.add(dec)
-    sess.current_queue = json.dumps([q["track_id"] for q in queue])
-    db.flush()
+    if persist:
+        db.add(dec)
+        sess.current_queue = json.dumps([q["track_id"] for q in queue])
+        db.flush()
     return dec
 
 

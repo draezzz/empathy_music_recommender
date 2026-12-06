@@ -202,3 +202,26 @@ def test_abandoned_sessions_do_not_count_as_done(client):
     s = client.get(f"/api/users/{uid}").json()
     assert s["sessions_done"] == 0, s
     assert client.get(f"/api/users/{uid}/my-music").status_code == 403   # consistent with the status
+
+
+def test_queue_refresh_mid_song(client):
+    """Reopening Up Next after a while re-ranks it mid-song; skipping with it open then plays the refreshed list."""
+    uid, _ = onboard(client, pilot=True)
+    sid = client.post("/api/sessions", json={"user_id": uid, "local_hour": 9, "condition_override": "C"}).json()["session_id"]
+    play = client.post(f"/api/sessions/{sid}/pre", json={"need_state": "wind_down", "valence": 0, "arousal": 0,
+                                                         "local_hour": 9}).json()
+    before = [t["track_id"] for t in play["up_next"]]
+    same = client.post(f"/api/sessions/{sid}/queue", json={"local_hour": 9}).json()
+    assert [t["track_id"] for t in same["up_next"]] == before and same["changed"] is False   # nothing changed yet
+    assert client.post(f"/api/sessions/{sid}/mood", json={"mood": "energize"}).status_code == 200
+    r = client.post(f"/api/sessions/{sid}/queue", json={"local_hour": 9, "vol_start": 0.8, "vol_now": 0.8}).json()
+    after = [t["track_id"] for t in r["up_next"]]
+    assert r["changed"] and after != before and r["target_state"] == "energize" and len(after) == len(before)
+    assert play["track"]["track_id"] not in after                 # the playing song is never queued again
+    from empathy_app.db import SessionLocal
+    from empathy_app.models import Decision
+    with SessionLocal() as db:
+        assert db.query(Decision).filter_by(session_id=sid).count() == 1   # refresh stores no decision
+    nxt = client.post(f"/api/sessions/{sid}/advance", json={"finished": summary(play, "next", 0.3),
+                                                            "local_hour": 9, "keep_queue": True}).json()
+    assert nxt["track"]["track_id"] == after[0], "skip with the list open must play the refreshed list's first song"

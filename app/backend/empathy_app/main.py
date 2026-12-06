@@ -26,7 +26,7 @@ from .models import Decision, Event, ListeningSession, Play, Rating, SelfReport,
 from .pool import get_pool, load_pool_csv
 from .recommender import build_queue, end_of_study_music, study1_model
 from .schemas import (AdaptationIn, AdvanceIn, ConsentIn, EndIn, EventsIn, MoodIn, PlaySummary, PostIn, PreIn,
-                      ProbeIn, RatingsIn, SessionIn)
+                      ProbeIn, QueueRefreshIn, RatingsIn, SessionIn)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("empathy")
@@ -281,6 +281,28 @@ def advance(sid: str, body: AdvanceIn, db: Session = Depends(get_db)):
                 "probe_due": False}
     keep = json.loads(s.current_queue)[1:] if body.keep_queue else None   # [0] is the track that just ended
     return serve_next(db, s, body.local_hour, keep)
+
+
+@app.post("/api/sessions/{sid}/queue")
+def refresh_queue(sid: str, body: QueueRefreshIn, db: Session = Depends(get_db)):
+    """Mid-song re-rank of Up Next, used when the participant opens the list again after a while.
+
+    The song playing now is not touched. The new list becomes the session queue, so if the participant then skips
+    with the list open, the song they saw next is the one that plays. No Decision row is stored (decisions stay one
+    per track boundary); the browser logs a queue_refresh event with the before/after lists and the reason.
+    """
+    s = get_session(db, sid, "playing")
+    cur = current_play(db, s)
+    old = json.loads(s.current_queue)
+    if cur is None or cur.end_reason is not None:          # between songs: nothing to refresh
+        return {"up_next": [track_out(db.get(Track, t)) for t in old[1:]], "changed": False}
+    live = (body.vol_start, body.vol_now) if body.vol_start is not None and body.vol_now is not None else None
+    dec = build_queue(db, s, body.local_hour, persist=False, live_volume=live, after_track=cur.track_id)
+    new = [q["track_id"] for q in json.loads(dec.queue)][:max(0, len(old) - 1) or int(S["up_next_length"]) - 1]
+    s.current_queue = json.dumps([cur.track_id] + new)
+    db.commit()
+    return {"up_next": [track_out(db.get(Track, t)) for t in new], "changed": new != old[1:],
+            "reason": dec.reason, "target_state": dec.target_state, "lambda_used": dec.lambda_used}
 
 
 @app.post("/api/sessions/{sid}/mood")

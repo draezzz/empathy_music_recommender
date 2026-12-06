@@ -169,7 +169,8 @@ details.returning summary { cursor: pointer; }
 .sticky-vol { display: flex; align-items: center; gap: .45rem; color: var(--muted); }
 .sticky-vol input { width: 110px; flex: none; }
 .queue-card .card-h { margin-bottom: 0; }
-.upnext[hidden] { display: none; }          /* .upnext sets display:grid, which would override [hidden] */
+.upnext[hidden] { display: none; }
+.upnext.updating { opacity: .45; transition: opacity .2s; pointer-events: none; }          /* .upnext sets display:grid, which would override [hidden] */
 .queue-card .upnext:not([hidden]) { margin-top: .9rem; }
 .likert-row { clear: both; width: 100%; display: grid; grid-template-columns: minmax(4.5rem, 7rem) minmax(0, 1fr) minmax(4.5rem, 7rem); align-items: center; gap: .8rem; margin-top: .5rem; }
 .likert-row .likert { margin-top: 0; }
