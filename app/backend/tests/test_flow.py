@@ -293,3 +293,19 @@ def test_sign_out_during_pre_questions(client):
     assert client.post(f"/api/sessions/{sid}/suspend", json={}).status_code == 200
     info = client.get(f"/api/sessions/{sid}").json()
     assert info["status"] == "pre" and info["resumable"]
+
+
+def test_ratings_saved_per_tap_and_restored(client):
+    cfg = client.get("/api/config").json()
+    uid = client.post("/api/users", json={"consent": True, "consent_version": cfg["consent_version"]}).json()["user_id"]
+    tracks = client.get(f"/api/users/{uid}/onboarding").json()["tracks"]
+    for t in tracks[:4]:                                  # rate 4, then "sign out"
+        assert client.post(f"/api/users/{uid}/rate", json={"track_id": t["track_id"], "rating": 1}).status_code == 200
+    client.post(f"/api/users/{uid}/rate", json={"track_id": tracks[0]["track_id"], "rating": -1})   # change of mind
+    back = client.get(f"/api/users/{uid}/onboarding").json()
+    assert [t["track_id"] for t in back["tracks"]] == [t["track_id"] for t in tracks]   # same songs after sign-in
+    assert back["ratings"] == {str(tracks[0]["track_id"]): -1, **{str(t["track_id"]): 1 for t in tracks[1:4]}}
+    # Continue needs 10 in total: 4 saved + 6 sent now
+    more = [{"track_id": t["track_id"], "rating": 1} for t in tracks[4:10]]
+    assert client.post(f"/api/users/{uid}/ratings", json={"ratings": more}).json()["n"] == 10
+    assert client.get(f"/api/users/{uid}").json()["onboarding_done"] is True

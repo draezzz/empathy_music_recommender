@@ -26,7 +26,7 @@ from .models import Decision, Event, ListeningSession, Play, Rating, SelfReport,
 from .pool import get_pool, load_pool_csv
 from .recommender import build_queue, end_of_study_music, study1_model
 from .schemas import (AdaptationIn, AdvanceIn, ConsentIn, EndIn, EventsIn, MoodIn, PlaySummary, PostIn, PreIn,
-                      ProbeIn, QueueRefreshIn, RatingsIn, ResumeIn, SessionIn, SuspendIn)
+                      ProbeIn, QueueRefreshIn, RatingIn, RatingsIn, ResumeIn, SessionIn, SuspendIn)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("empathy")
@@ -235,22 +235,48 @@ def onboarding_tracks(user_id: str, db: Session = Depends(get_db)):
         ts = sorted(by_quad[q], key=lambda t: t.track_id)
         picks += rng.sample(ts, min(len(ts), max(1, n // max(1, len(by_quad)))))
     rng.shuffle(picks)
-    return {"tracks": [track_out(t) for t in picks[:n]], "preview_sec": S["onboarding_preview_sec"]}
+    saved = {r.track_id: r.rating for r in db.scalars(select(Rating).where(Rating.user_id == u.id)).all()}
+    return {"tracks": [track_out(t) for t in picks[:n]], "preview_sec": S["onboarding_preview_sec"],
+            "ratings": {str(k): v for k, v in saved.items()}}           # restored after sign out / reload
+
+
+def upsert_rating(db: Session, user_id: str, r) -> None:
+    """One rating per participant and track; changing your mind updates it."""
+    if db.get(Track, r.track_id) is None:
+        raise HTTPException(400, f"Unknown track {r.track_id}")
+    row = db.scalars(select(Rating).where(Rating.user_id == user_id, Rating.track_id == r.track_id)).first()
+    if row is None:
+        db.add(Rating(user_id=user_id, track_id=r.track_id, rating=r.rating, preview_listened_sec=r.preview_listened_sec))
+    else:
+        row.rating = r.rating
+        row.preview_listened_sec = max(row.preview_listened_sec or 0, r.preview_listened_sec or 0)
+
+
+@app.post("/api/users/{user_id}/rate")
+def save_one_rating(user_id: str, body: RatingIn, db: Session = Depends(get_db)):
+    """Saved the moment a song is marked Like/Nope, so signing out mid-onboarding loses nothing."""
+    u = get_user(db, user_id)
+    upsert_rating(db, u.id, body)
+    db.commit()
+    n = db.scalar(select(func.count()).select_from(Rating).where(Rating.user_id == u.id))
+    return {"ok": True, "n_rated": n}
 
 
 @app.post("/api/users/{user_id}/ratings")
 def save_ratings(user_id: str, body: RatingsIn, db: Session = Depends(get_db)):
+    """Continue button: store the final ratings (and preview times) and finish onboarding."""
     u = get_user(db, user_id)
-    need = int(S["onboarding_min_ratings"])
-    if len({r.track_id for r in body.ratings}) < need:
-        raise HTTPException(400, f"Please rate at least {need} songs")
     for r in body.ratings:
-        if db.get(Track, r.track_id) is None:
-            raise HTTPException(400, f"Unknown track {r.track_id}")
-        db.add(Rating(user_id=u.id, track_id=r.track_id, rating=r.rating, preview_listened_sec=r.preview_listened_sec))
+        upsert_rating(db, u.id, r)
+    db.flush()
+    need = int(S["onboarding_min_ratings"])
+    n = db.scalar(select(func.count()).select_from(Rating).where(Rating.user_id == u.id))
+    if n < need:
+        db.rollback()
+        raise HTTPException(400, f"Please rate at least {need} songs")
     u.onboarding_done = True
     db.commit()
-    return {"ok": True, "n": len(body.ratings)}
+    return {"ok": True, "n": n}
 
 
 # ---------------------------------------------------------------- sessions
