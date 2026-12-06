@@ -225,3 +225,71 @@ def test_queue_refresh_mid_song(client):
     nxt = client.post(f"/api/sessions/{sid}/advance", json={"finished": summary(play, "next", 0.3),
                                                             "local_hour": 9, "keep_queue": True}).json()
     assert nxt["track"]["track_id"] == after[0], "skip with the list open must play the refreshed list's first song"
+
+
+def _start_playing(client, hour=10):
+    uid, _ = onboard(client)
+    s = client.post("/api/sessions", json={"user_id": uid, "local_hour": hour}).json()
+    play = client.post(f"/api/sessions/{s['session_id']}/pre", json={"need_state": "focus", "valence": 0, "arousal": 0,
+                                                                     "local_hour": hour}).json()
+    return uid, s, play
+
+
+def test_sign_out_mid_session_and_resume(client):
+    uid, s, play = _start_playing(client)
+    sid = s["session_id"]
+    nxt = client.post(f"/api/sessions/{sid}/advance", json={"finished": summary(play, "ended", 1.0), "local_hour": 10}).json()
+    # sign out halfway through the second song (sendBeacon posts text/plain)
+    fin = summary(nxt, "suspend", 0.5)
+    r = client.post(f"/api/sessions/{sid}/suspend", content=json.dumps({"finished": fin}), headers={"Content-Type": "text/plain"})
+    assert r.status_code == 200
+    st = client.get(f"/api/users/{uid}").json()
+    assert st["open_session"] == {"session_id": sid, "status": "playing"} and st["sessions_done"] == 0
+    info = client.get(f"/api/sessions/{sid}").json()
+    dur1, dur2 = play["track"]["duration"], nxt["track"]["duration"]
+    assert info["resumable"] and abs(info["listened_sec"] - (dur1 + 0.5 * dur2)) < 0.01   # timer continues
+    res = client.post(f"/api/sessions/{sid}/resume", json={"local_hour": 10}).json()
+    assert res["queue_position"] == 3 and res["session"]["session_id"] == sid
+    from empathy_app.db import SessionLocal
+    from empathy_app.models import Play
+    with SessionLocal() as db:
+        p2 = db.query(Play).filter_by(session_id=sid, queue_position=2).one()
+        assert p2.end_reason == "suspend" and p2.skip_50 == 0          # signing out is never a skip
+
+
+def test_resume_without_save_estimates_listening(client):
+    uid, s, play = _start_playing(client)
+    sid = s["session_id"]
+    client.post("/api/events", json={"events": [{"user_id": uid, "session_id": sid, "event_type": "play",
+        "client_ts_ms": 1, "queue_position": 1, "position_sec": 12.5}]})
+    res = client.post(f"/api/sessions/{sid}/resume", json={"local_hour": 10})   # page crashed, no suspend arrived
+    assert res.status_code == 200 and res.json()["queue_position"] == 2
+    from empathy_app.db import SessionLocal
+    from empathy_app.models import Play
+    with SessionLocal() as db:
+        p1 = db.query(Play).filter_by(session_id=sid, queue_position=1).one()
+        assert p1.end_reason == "suspend" and abs(p1.listened_sec - 12.5) < 1e-6
+
+
+def test_resume_after_window_expires(client):
+    uid, s, play = _start_playing(client)
+    sid = s["session_id"]
+    from datetime import datetime, timedelta, timezone
+    from empathy_app.db import SessionLocal
+    from empathy_app.models import ListeningSession
+    with SessionLocal() as db:
+        db.get(ListeningSession, sid).last_active_at = datetime.now(timezone.utc) - timedelta(minutes=45)
+        db.commit()
+    assert client.get(f"/api/sessions/{sid}").json()["resumable"] is False
+    r = client.post(f"/api/sessions/{sid}/resume", json={"local_hour": 10})
+    assert r.status_code == 409
+    again = client.post("/api/sessions", json={"user_id": uid, "local_hour": 11}).json()
+    assert again["session_index"] == 0                  # the expired session does not count; same slot restarts
+
+
+def test_sign_out_during_pre_questions(client):
+    uid, _ = onboard(client)
+    sid = client.post("/api/sessions", json={"user_id": uid, "local_hour": 10}).json()["session_id"]
+    assert client.post(f"/api/sessions/{sid}/suspend", json={}).status_code == 200
+    info = client.get(f"/api/sessions/{sid}").json()
+    assert info["status"] == "pre" and info["resumable"]

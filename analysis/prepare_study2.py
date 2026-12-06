@@ -171,7 +171,8 @@ s["control_actions_per_track"] = (s[["n_seeks", "n_replays", "n_volume_changes"]
 if not events.empty:
     ev = events.groupby(["session_id", "event_type"]).size().unstack(fill_value=0)
     for col, name in [("mood_chip", "n_mood_chip"), ("audio_error", "n_audio_errors"), ("stall", "n_stalls"),
-                      ("visibility_hidden", "n_tab_hidden")]:
+                      ("visibility_hidden", "n_tab_hidden"), ("session_suspend", "n_suspends"),
+                      ("session_resume", "n_resumes")]:
         s[name] = s["session_id"].map(ev[col] if col in ev else pd.Series(dtype=float)).fillna(0).astype(int)
 
 # recommender: how often it steered

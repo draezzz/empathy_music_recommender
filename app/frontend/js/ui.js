@@ -62,7 +62,14 @@ export function shell({ active = null, mode = "free", title = "", userId = null,
 
   const chip = document.getElementById("pidchip");
   chip.hidden = !userId;
-  if (userId) chip.innerHTML = `<span class="avatar">${userId.slice(2, 3)}</span><span class="pid-text">${userId}</span>`;
+  if (userId) {
+    chip.innerHTML = `<span class="avatar">${userId.slice(2, 3)}</span><span class="pid-text">${userId}</span>${icon("logout", "chip-out")}`;
+    chip.title = "Sign out";
+    chip.setAttribute("role", "button");
+    chip.tabIndex = 0;
+    chip.onclick = onSignOut;
+    chip.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && onSignOut) { e.preventDefault(); onSignOut(); } };
+  }
 
   const items = NAV.map((n) => {
     const locked = (mode === "locked" && n.id !== active) || (n.id === "music" && !musicUnlocked) || (n.id === "listen" && active !== "listen");
@@ -76,8 +83,8 @@ export function shell({ active = null, mode = "free", title = "", userId = null,
     el.querySelectorAll(".nav-item").forEach((b) => (b.onclick = () => onNav(b.dataset.nav, b.classList.contains("locked"))));
   }
   const foot = document.getElementById("sidefoot");
-  foot.innerHTML = mode === "locked"
-    ? `<div class="side-note">${icon("lock")} Navigation pauses during a session so nothing gets lost.</div>`
-    : mode === "free" && onSignOut ? `<button class="nav-item signout" id="signout">${icon("logout")}<span>Sign out</span></button>` : "";
+  foot.innerHTML = (mode === "locked"
+    ? `<div class="side-note">${icon("lock")} Navigation pauses during a session. Signing out saves your progress.</div>` : "")
+    + (mode !== "hidden" && onSignOut ? `<button class="nav-item signout" id="signout">${icon("logout")}<span>Sign out</span></button>` : "");
   if (foot.querySelector("#signout")) foot.querySelector("#signout").onclick = onSignOut;
 }

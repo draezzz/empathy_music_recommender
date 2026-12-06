@@ -58,6 +58,10 @@ p { margin: .4rem 0; }
 .mobile-logo { display: none; }
 .pid-chip { margin-left: auto; display: flex; align-items: center; gap: .55rem; padding: .3rem .8rem .3rem .3rem; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: .85rem; }
 .pid-chip[hidden] { display: none; }
+.pid-chip { cursor: pointer; transition: border-color .15s; }
+.pid-chip:hover, .pid-chip:focus-visible { border-color: var(--pink); }
+.pid-chip .chip-out { width: 15px; height: 15px; color: var(--muted); }
+.side-foot { display: grid; gap: .6rem; }
 .avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--grad); font-weight: 800; color: #fff; }
 main { padding: 1rem 2rem 3rem; width: 100%; max-width: 1180px; }
 .shell.no-nav main { margin: 0 auto; max-width: 980px; }

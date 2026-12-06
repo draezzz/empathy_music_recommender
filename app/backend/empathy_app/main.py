@@ -26,7 +26,7 @@ from .models import Decision, Event, ListeningSession, Play, Rating, SelfReport,
 from .pool import get_pool, load_pool_csv
 from .recommender import build_queue, end_of_study_music, study1_model
 from .schemas import (AdaptationIn, AdvanceIn, ConsentIn, EndIn, EventsIn, MoodIn, PlaySummary, PostIn, PreIn,
-                      ProbeIn, QueueRefreshIn, RatingsIn, SessionIn)
+                      ProbeIn, QueueRefreshIn, RatingsIn, ResumeIn, SessionIn, SuspendIn)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("empathy")
@@ -67,13 +67,38 @@ def get_user(db: Session, user_id: str) -> User:
     return u
 
 
-def get_session(db: Session, sid: str, status: str | tuple | None = None) -> ListeningSession:
+def get_session(db: Session, sid: str, status: str | tuple | None = None, touch: bool = True) -> ListeningSession:
     s = db.get(ListeningSession, sid)
     if s is None:
         raise HTTPException(404, "Unknown session")
     if status and s.status not in ((status,) if isinstance(status, str) else status):
         raise HTTPException(409, f"Session is in state '{s.status}'")
+    if touch:
+        s.last_active_at = now()                        # saved by the endpoint's commit; drives the resume window
     return s
+
+
+def aware(dt: datetime | None) -> datetime | None:
+    """SQLite returns naive datetimes; all stored times are UTC."""
+    return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
+
+
+def idle_minutes(s: ListeningSession) -> float:
+    return (now() - aware(s.last_active_at or s.started_at)).total_seconds() / 60
+
+
+def session_info(db: Session, s: ListeningSession) -> dict:
+    """Everything the browser needs to put a returning participant back into an open session."""
+    u = db.get(User, s.user_id)
+    listened = db.scalar(select(func.coalesce(func.sum(Play.listened_sec), 0.0))
+                         .where(Play.session_id == s.id, Play.end_reason.is_not(None)))
+    idle = idle_minutes(s)
+    return {"session_id": s.id, "condition": s.condition, "session_index": s.session_index,
+            "sessions_total": len(u.condition_order), "status": s.status,
+            "show_mood_chip": s.condition in S["mood_chip_conditions"], "show_adaptation_toggle": s.condition == "B",
+            "pre_need_state": s.pre_need_state, "current_mood": s.current_mood, "listened_sec": float(listened or 0),
+            "idle_minutes": round(idle, 1),
+            "resumable": s.status in ("pre", "playing") and idle <= float(S["resume_window_minutes"])}
 
 
 def new_user_id(db: Session) -> str:
@@ -150,7 +175,7 @@ def health(db: Session = Depends(get_db)):
 def public_config():
     keys = ["consent_version", "consent_text", "session_minutes_target", "session_minutes_min",
             "fit_probe_every_n_tracks", "onboarding_n_tracks", "onboarding_min_ratings", "onboarding_preview_sec",
-            "queue_keep_seconds", "mood_chip_conditions",
+            "queue_keep_seconds", "resume_window_minutes", "mood_chip_conditions",
             "pre_session", "fit_probe", "post_session"]
     out = {k: S[k] for k in keys}
     out["need_states"] = {k: v["label"] for k, v in S["need_states"].items()}
@@ -303,6 +328,47 @@ def refresh_queue(sid: str, body: QueueRefreshIn, db: Session = Depends(get_db))
     db.commit()
     return {"up_next": [track_out(db.get(Track, t)) for t in new], "changed": new != old[1:],
             "reason": dec.reason, "target_state": dec.target_state, "lambda_used": dec.lambda_used}
+
+
+@app.get("/api/sessions/{sid}")
+def get_session_info(sid: str, db: Session = Depends(get_db)):
+    return session_info(db, get_session(db, sid, touch=False))
+
+
+@app.post("/api/sessions/{sid}/suspend")
+async def suspend_session(sid: str, request: Request, db: Session = Depends(get_db)):
+    """Sign out or page closed mid-session. Saves the song playing now (end_reason 'suspend', never a skip) so the
+    participant can continue within resume_window_minutes. Accepts text/plain too (navigator.sendBeacon)."""
+    try:
+        body = SuspendIn.model_validate_json((await request.body()) or b"{}")
+    except Exception as e:
+        raise HTTPException(422, f"Invalid suspend body: {e}")
+    s = get_session(db, sid, ("pre", "playing", "post"))
+    if s.status == "playing" and body.finished is not None:
+        finalize_play(db, s, body.finished)
+    db.commit()
+    return {"ok": True, "resume_window_minutes": S["resume_window_minutes"]}
+
+
+@app.post("/api/sessions/{sid}/resume")
+def resume_session(sid: str, body: ResumeIn, db: Session = Depends(get_db)):
+    """Participant came back (signed in again / reloaded). Continue the same session with the next song.
+    Outside the resume window the session is closed as abandoned and the participant starts it again fresh."""
+    s = get_session(db, sid, "playing", touch=False)
+    if idle_minutes(s) > float(S["resume_window_minutes"]):
+        s.status, s.end_reason, s.ended_at = "done", "abandoned", now()
+        db.commit()
+        raise HTTPException(409, "This session expired. Please start it again.")
+    cur = current_play(db, s)
+    if cur is not None and cur.end_reason is None:      # no save arrived (crash / no beacon): estimate from events
+        est = db.scalar(select(func.max(Event.position_sec)).where(
+            Event.session_id == s.id, Event.queue_position == cur.queue_position)) or 0.0
+        finalize_play(db, s, PlaySummary(play_id=cur.id, end_reason="suspend", listened_sec=est, max_position_sec=est))
+    s.last_active_at = now()
+    out = serve_next(db, s, body.local_hour)
+    out["probe_due"] = False                            # don't greet a returning participant with a check-in
+    out["session"] = session_info(db, s)
+    return out
 
 
 @app.post("/api/sessions/{sid}/mood")

@@ -81,6 +81,7 @@ function musicUnlocked() {
 
 /** Update sidebar / tab bar / top bar. mode: hidden | locked | free */
 function frame(active, mode, title) {
+  st.view = "other";                                 // viewPre / viewPlayer / viewPost set their own name after this
   shell({
     active, mode, title, userId: mode === "hidden" ? null : st.userId, musicUnlocked: musicUnlocked(),
     onSignOut: signOut,
@@ -98,13 +99,47 @@ function frame(active, mode, title) {
   });
 }
 
-/** Forget this browser's participant (their data stays on the server) and go back to the start screen. */
-function signOut() {
-  if (!st.userId) return viewConsent();
-  if (!confirm(`Sign out of ${st.userId}?
+/** Save the session in progress so the participant can continue it later (sign out, reload, closed tab). */
+function suspendSession(viaBeacon) {
+  if (!st.session || !["pre", "player"].includes(st.view) || st.ending) return null;
+  const finished = st.view === "player" && player.m && !player.m.closing ? player.summary("suspend") : null;
+  const url = `/api/sessions/${st.session.session_id}/suspend`;
+  logger.log("session_suspend", { view: st.view, via: viaBeacon ? "page_close" : "sign_out" }, player.snap());
+  if (viaBeacon) {
+    if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([JSON.stringify({ finished })], { type: "text/plain" }));
+    return null;
+  }
+  return api(url, { finished }).catch(() => {
+    if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([JSON.stringify({ finished })], { type: "text/plain" }));
+  });
+}
+// Reload / closed tab mid-session: save the song playing now, so coming back continues the session.
+addEventListener("pagehide", () => { if (st.view === "player" || st.view === "pre") suspendSession(true); });
 
-Write this ID down first. You can continue later by entering it on the start screen.`)) return;
-  logger.log("sign_out");
+/** Forget this browser's participant (their data stays on the server) and go back to the start screen. */
+async function signOut() {
+  if (!st.userId) return viewConsent();
+  const mins = st.cfg?.resume_window_minutes || 30;
+  const inSession = ["pre", "player"].includes(st.view);
+  const msg = inSession
+    ? `Sign out of ${st.userId}?
+
+Your progress in this session is saved. Sign back in with your ID within ${mins} minutes to continue where you left off.`
+    : st.view === "post"
+      ? `Sign out of ${st.userId}?
+
+Your listening is saved. Sign back in with your ID to answer the questions about this session.`
+      : `Sign out of ${st.userId}?
+
+Write this ID down first. You can continue later by entering it on the start screen.`;
+  if (!confirm(msg)) return;
+  if (inSession) {
+    clearTimeout(st.probeTimer);
+    await suspendSession(false);
+    if (player.m || player.play) player.stop();
+  }
+  st.ending = false;
+  logger.log("sign_out", { view: st.view });
   logger.flush();                                     // events already carry this ID, so they still upload
   localStorage.removeItem(UID_KEY);
   st.userId = null; st.status = null; st.session = null; st.play = null;
@@ -227,8 +262,31 @@ async function routeUser(toHome = false) {
     logger.setContext({ session_id: st.session.session_id });
     return viewPost();
   }
+  if (s.open_session) {                               // signed out / reloaded mid-session: continue it if recent
+    const info = await api(`/api/sessions/${s.open_session.session_id}`).catch(() => null);
+    if (info && info.resumable) return resumeSession(info);
+  }
   if (s.sessions_done >= s.sessions_total && !s.is_pilot && !toHome) return viewDone();
   viewHome(s);
+}
+
+async function resumeSession(info) {
+  st.session = info;
+  logger.setContext({ session_id: info.session_id, condition: info.condition, track_id: null, queue_position: null });
+  logger.log("session_resume", { status: info.status, idle_minutes: info.idle_minutes });
+  if (info.status === "pre") return viewPre();
+  st.chip = info.show_mood_chip ? (info.current_mood || info.pre_need_state) : null;
+  st.listenedDone = info.listened_sec || 0;
+  st.errors = 0; st.ending = false; st.busy = false;
+  viewPlayer();
+  try {
+    const next = await api(`/api/sessions/${info.session_id}/resume`, { local_hour: localHour() });
+    await startPlay(next);
+    toast(player.a.paused ? "Welcome back! Press ▶ to continue your session." : "Welcome back! Continuing your session.");
+  } catch (e) {
+    if (e.status === 409) { toast(e.message); return routeUser(true); }
+    showError(e.message, () => resumeSession(info));
+  }
 }
 
 // ---------------------------------------------------------------- consent + ID
@@ -524,6 +582,7 @@ async function viewDone(isPreview = false) {
 // ---------------------------------------------------------------- pre-session
 function viewPre() {
   frame("listen", "locked", "Before you start");
+  st.view = "pre";
   const ps = st.cfg.pre_session;
   render(`
     <section class="card">
@@ -560,6 +619,7 @@ function viewPre() {
 function viewPlayer() {
   const s = st.session;
   frame("listen", "locked", `Now playing <span class="dim">· Session ${s.session_index + 1} of ${s.sessions_total}</span>`);
+  st.view = "player";
   render(`
     <div class="player-grid">
       <section class="card now-card">
@@ -817,6 +877,7 @@ async function endSession(reason, finished) {
 
 function viewPost() {
   frame("listen", "locked", "About this session");
+  st.view = "post";
   const ps = st.cfg.post_session, sc = ps.scale;
   render(`
     <section class="hero">

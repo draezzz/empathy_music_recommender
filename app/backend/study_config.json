@@ -9,6 +9,7 @@
   "onboarding_n_tracks": 20,
   "onboarding_min_ratings": 10,
   "queue_keep_seconds": 10,
+  "resume_window_minutes": 30,
   "onboarding_preview_sec": 20,
   "up_next_length": 5,
   "mood_chip_conditions": ["C"],

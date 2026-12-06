@@ -88,6 +88,7 @@ class ListeningSession(Base):
     n_plays: Mapped[int] = mapped_column(Integer, default=0)
     skip_rate: Mapped[float | None] = mapped_column(Float, nullable=True)  # filled at session end
     end_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=True)
 
 
 class Play(Base):
