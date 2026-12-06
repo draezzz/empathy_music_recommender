@@ -124,8 +124,16 @@ textarea { resize: vertical; }
 .consent { max-height: 38vh; overflow: auto; padding: .2rem 1rem; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); font-size: .92rem; color: #d8d2f5; }
 .check { display: flex; gap: .7rem; align-items: flex-start; font-size: .95rem; cursor: pointer; }
 .check input { margin-top: .25rem; width: 18px; height: 18px; accent-color: var(--pink); }
-details.returning { color: var(--muted); }
-details.returning summary { cursor: pointer; }
+.returning-box { margin-top: .4rem; padding: 1.1rem 1.2rem; border-radius: 16px; background: var(--bg2); border: 1px solid var(--line); }
+.returning-box h3 { font-size: 1.15rem; }
+.returning-box p { margin: .3rem 0 .2rem; }
+.returning-box .row { margin-top: .7rem; }
+.returning-box #pid { font: 700 1.2rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .08em; padding: .75rem .9rem; text-transform: uppercase; }
+.returning-box .btn.primary { margin: 0; width: auto; flex: none; padding: .75rem 1.2rem; }
+.nav-item.signout { width: 100%; }
+.signout-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.signout-card h3 { display: flex; align-items: center; gap: .5rem; }
+.signout-card p { margin: .3rem 0 0; max-width: 60ch; }
 .pid-big { font: 800 2.6rem/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .08em; margin: 1rem 0; }
 .id-card { max-width: 520px; margin: 4vh auto 0; padding: 2.2rem; }
 
