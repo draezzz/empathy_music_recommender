@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>Part 4 tables</title><style>body{font-family:Times New Roman;background:#fff;color:#000;margin:24px}table{border-collapse:collapse;margin-bottom:28px}td,th{border:1px solid #000;padding:4px 8px;font-size:11pt}th{font-weight:bold}p{font-weight:bold}</style>
+<p>Table 1. Next-skip prediction, 5-fold user-grouped cross-validation</p><table><tr><th>Model / feature set</th><th>Features</th><th>ROC-AUC</th><th>Macro-F1</th><th>Brier</th></tr>
+<tr><td>Logistic regression</td><td>15</td><td>0.876</td><td>0.788</td><td>0.143</td></tr>
+<tr><td>Random forest</td><td>15</td><td>0.883</td><td>0.788</td><td>0.140</td></tr>
+<tr><td>LightGBM</td><td>15</td><td>0.885</td><td>0.789</td><td>0.138</td></tr>
+<tr><td>LightGBM, context only</td><td>4</td><td>0.857</td><td>0.767</td><td>0.153</td></tr>
+<tr><td>LightGBM, skip only</td><td>7</td><td>0.868</td><td>0.780</td><td>0.145</td></tr>
+<tr><td>LightGBM, skip + context</td><td>11</td><td>0.881</td><td>0.785</td><td>0.140</td></tr>
+</table>
+<p>Table 2. Post-session ratings, mean (SD), n = 8</p><table><tr><th>Measure</th><th>A: Taste only</th><th>B: Inferred need</th><th>C: Chosen mood</th><th>Friedman p</th></tr>
+<tr><td>Fit</td><td>3.75 (1.39)</td><td>3.75 (0.89)</td><td>4.00 (0.76)</td><td>.568</td></tr>
+<tr><td>Perceived empathy</td><td>3.69 (1.39)</td><td>3.62 (0.58)</td><td>3.94 (0.56)</td><td>.717</td></tr>
+<tr><td>Satisfaction</td><td>3.75 (1.16)</td><td>3.50 (0.93)</td><td>3.88 (0.83)</td><td>.289</td></tr>
+<tr><td>Effort (lower = better)</td><td>3.25 (1.28)</td><td>2.88 (0.35)</td><td>2.62 (1.19)</td><td>.582</td></tr>
+<tr><td>Stayed focused on activity</td><td>3.88 (1.36)</td><td>3.50 (0.93)</td><td>4.00 (0.76)</td><td>.280</td></tr>
+<tr><td>Would keep listening</td><td>4.00 (1.20)</td><td>3.75 (0.71)</td><td>3.88 (0.83)</td><td>.882</td></tr>
+<tr><td>Overall (7-item mean)</td><td>3.64 (1.14)</td><td>3.55 (0.57)</td><td>3.86 (0.67)</td><td>.648</td></tr>
+</table>
+<p>Table 3. Wilcoxon signed-rank tests for condition B (participants who rated B better / the same / worse)</p><table><tr><th>Measure</th><th>B vs. A (H1) better/same/worse</th><th>p</th><th>B vs. C (H2) better/same/worse</th><th>p</th></tr>
+<tr><td>Fit</td><td>3 / 2 / 3</td><td>1.000</td><td>1 / 3 / 4</td><td>.750</td></tr>
+<tr><td>Perceived empathy</td><td>4 / 0 / 4</td><td>.828</td><td>1 / 3 / 4</td><td>.375</td></tr>
+<tr><td>Satisfaction</td><td>2 / 3 / 3</td><td>.812</td><td>1 / 2 / 5</td><td>.531</td></tr>
+<tr><td>Effort (better = less effort)</td><td>4 / 2 / 2</td><td>.531</td><td>2 / 3 / 3</td><td>.750</td></tr>
+<tr><td>Stayed focused on activity</td><td>1 / 3 / 4</td><td>.562</td><td>0 / 5 / 3</td><td>.250</td></tr>
+<tr><td>Would keep listening</td><td>3 / 1 / 4</td><td>.766</td><td>2 / 3 / 3</td><td>1.000</td></tr>
+<tr><td>Overall (7-item mean)</td><td>4 / 0 / 4</td><td>1.000</td><td>2 / 1 / 5</td><td>.375</td></tr>
+</table>
+<p>Table 4. What condition B did in each session</p><table><tr><th>Wanted</th><th>Time</th><th>Songs skipped</th><th>B adapted</th><th>Toward</th><th>Fit A / B / C</th></tr>
+<tr><td>Focus</td><td>afternoon</td><td>25 of 28</td><td>25x</td><td>Focus</td><td>2 / 3 / 4</td></tr>
+<tr><td>Focus</td><td>morning</td><td>5 of 10</td><td>4x</td><td>Energize x2, focus x2</td><td>5 / 3 / 3</td></tr>
+<tr><td>Energize</td><td>night</td><td>5 of 8</td><td>3x</td><td>Wind down</td><td>3 / 3 / 4</td></tr>
+<tr><td>Wind down</td><td>night</td><td>3 of 7</td><td>no</td><td>-</td><td>5 / 5 / 5</td></tr>
+<tr><td>Focus</td><td>night</td><td>0 of 5</td><td>no</td><td>-</td><td>5 / 4 / 5</td></tr>
+<tr><td>Energize</td><td>morning</td><td>0 of 4</td><td>no</td><td>-</td><td>5 / 3 / 4</td></tr>
+<tr><td>Wind down</td><td>night</td><td>0 of 5</td><td>no</td><td>-</td><td>2 / 4 / 4</td></tr>
+<tr><td>Energize</td><td>afternoon</td><td>0 of 3</td><td>no</td><td>-</td><td>3 / 5 / 3</td></tr>
+</table>

@@ -1,0 +1,4 @@
+cond,songs_skipped,songs_played,skip_rate
+A,36,66,0.5455
+B,38,70,0.5429
+C,43,81,0.5309

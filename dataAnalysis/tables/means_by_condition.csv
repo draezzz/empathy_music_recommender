@@ -1,0 +1,13 @@
+measure,label,A_mean,A_sd,B_mean,B_sd,C_mean,C_sd
+fit,Fit,3.75,1.3887,3.75,0.8864,4.0,0.7559
+empathy,Perceived empathy,3.6875,1.3871,3.625,0.5825,3.9375,0.563
+satisfaction,Satisfaction,3.75,1.165,3.5,0.9258,3.875,0.8345
+effort,Effort (lower = better),3.25,1.2817,2.875,0.3536,2.625,1.1877
+focused,Stayed focused on activity,3.875,1.3562,3.5,0.9258,4.0,0.7559
+keep_listening,Would keep listening,4.0,1.1952,3.75,0.7071,3.875,0.8345
+overall,Overall (7-item mean),3.6438,1.1392,3.5525,0.5701,3.855,0.6653
+skip_rate,Skip rate,0.3,0.3493,0.305,0.352,0.29,0.357
+pct_played,Mean % of song played,69.0938,34.4461,64.0625,31.8234,66.6312,31.549
+controls,Control actions per song,0.4438,0.4888,0.4912,0.5779,0.4775,0.3623
+minutes,Minutes listened,12.875,2.806,14.475,3.4837,14.4875,1.7844
+fit_check,In-session fit check,2.9375,1.6378,3.3,0.6708,3.5333,0.5888

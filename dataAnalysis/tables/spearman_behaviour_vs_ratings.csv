@@ -1,0 +1,31 @@
+signal,rating,n_sessions,rho,p
+Skip rate,Fit,24,-0.3215,0.1255
+Skip rate,Empathy,24,-0.5268,0.0082
+Skip rate,Satisfaction,24,-0.5221,0.0089
+Skip rate,Effort,24,0.0113,0.9581
+Skip rate,Would keep listening,24,-0.5154,0.0099
+Skip rate,Overall,24,-0.4813,0.0173
+Mean % played,Fit,24,0.4057,0.0492
+Mean % played,Empathy,24,0.5296,0.0078
+Mean % played,Satisfaction,24,0.6125,0.0015
+Mean % played,Effort,24,-0.0567,0.7926
+Mean % played,Would keep listening,24,0.5474,0.0056
+Mean % played,Overall,24,0.5524,0.0051
+Control actions / song,Fit,24,-0.2322,0.2749
+Control actions / song,Empathy,24,-0.5799,0.003
+Control actions / song,Satisfaction,24,-0.4088,0.0473
+Control actions / song,Effort,24,-0.1496,0.4855
+Control actions / song,Would keep listening,24,-0.4179,0.0421
+Control actions / song,Overall,24,-0.361,0.0831
+Net volume change,Fit,24,0.103,0.6321
+Net volume change,Empathy,24,0.3089,0.1419
+Net volume change,Satisfaction,24,0.1521,0.4781
+Net volume change,Effort,24,0.0037,0.9863
+Net volume change,Would keep listening,24,0.2097,0.3255
+Net volume change,Overall,24,0.1368,0.5238
+Night session,Fit,24,0.2006,0.3472
+Night session,Empathy,24,0.0935,0.664
+Night session,Satisfaction,24,0.1407,0.5119
+Night session,Effort,24,-0.0137,0.9492
+Night session,Would keep listening,24,0.0941,0.6619
+Night session,Overall,24,0.167,0.4355

@@ -1,0 +1,6 @@
+# Participant-level data stays out of the repo (same rule as analysis/README.md)
+*.xlsx
+*.xls
+tables/sessions_tidy.csv
+tables/condition_B_adaptations.csv
+results_summary.txt

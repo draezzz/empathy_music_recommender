@@ -1,0 +1,12 @@
+measure,label,n,chi2,p
+fit,Fit,8,1.1304,0.5682
+empathy,Perceived empathy,8,0.6667,0.7165
+satisfaction,Satisfaction,8,2.48,0.2894
+effort,Effort (lower = better),8,1.0833,0.5818
+focused,Stayed focused on activity,8,2.5455,0.2801
+keep_listening,Would keep listening,8,0.25,0.8825
+overall,Overall (7-item mean),8,0.8667,0.6483
+skip_rate,Skip rate,8,1.4545,0.4832
+pct_played,Mean % of song played,8,0.25,0.8825
+controls,Control actions per song,8,0.0769,0.9623
+minutes,Minutes listened,8,4.75,0.093

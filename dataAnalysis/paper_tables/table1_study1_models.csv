@@ -1,0 +1,7 @@
+Model / feature set,Features,ROC-AUC,Macro-F1,Brier
+Logistic regression,15,0.876,0.788,0.143
+Random forest,15,0.883,0.788,0.140
+LightGBM,15,0.885,0.789,0.138
+"LightGBM, context only",4,0.857,0.767,0.153
+"LightGBM, skip only",7,0.868,0.780,0.145
+"LightGBM, skip + context",11,0.881,0.785,0.140
