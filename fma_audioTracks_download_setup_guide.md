@@ -1,5 +1,7 @@
 # EMPATHY: Downloading the ~2,000 FMA Audio Tracks on the Azure VM
 
+> **Not used in the final study.** This FMA pool was replaced by familiar songs streamed from YouTube, because participants did not recognise the FMA tracks. The guide is kept because the app still supports this pool. See [app/README.md](app/README.md).
+
 Downloads ~2,000 full-length, Echonest-annotated tracks from `fma_full` onto the Azure VM without storing the full 879 GiB archive (Path A), or with a temporary 1 TB disk if the host does not support partial downloads (Path B), followed by audio verification, loudness normalization, and a FastAPI/Nginx smoke test.
 
 ## Links

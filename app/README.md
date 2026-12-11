@@ -6,7 +6,7 @@ A music player web app for the within-subject study. Each participant goes throu
 
 | Condition | How the next songs are chosen |
 | --- | --- |
-| **A** History/taste | Item-kNN over Echonest descriptors from onboarding likes and tracks completed in-session |
+| **A** History/taste | Item-kNN (k = 10) over the songs' Spotify audio features, from onboarding likes and tracks completed in-session |
 | **B** Inferred state | Study 1 seed rules (skip burst in last 4, z-score, LightGBM confidence ≥ 0.6) decide *whether* to act. Skipped-track energy, volume moves and hour of day decide *where* to steer (wind_down / focus / energize). Below the trigger it behaves like A. |
 | **C** Explicit mood | The need state picked before the session, changeable with the one-tap mood chip |
 
@@ -68,7 +68,7 @@ If you have the real audio locally (FMA guide Step 9), set `POOL_CSV=<path>/pool
 
 ## Familiar-songs pool: Western + OPM via YouTube
 
-The FMA tracks are Creative Commons but unknown to participants. The study pool is now **well-known songs, about 70 % Western and 30 % OPM**. Copyrighted songs cannot be self-hosted, so each track has a `youtube_id` and the browser streams it with the **YouTube IFrame player** (`frontend/js/yt-audio.js`). The recommender is unchanged: it still uses only the 7 audio descriptors, now taken from Spotify's audio features. These are the successor of the Echonest features FMA used, with the same definitions and 0–1 scales. Yambda and Study 1 are not affected.
+The FMA tracks are Creative Commons but unknown to participants. The study pool is now **well-known songs: Western pop, K-pop, C-pop, J-pop and OPM, plus instrumental tracks for the focus need** (2,017 songs in the final study). Copyrighted songs cannot be self-hosted, so each track has a `youtube_id` and the browser streams it with the **YouTube IFrame player** (`frontend/js/yt-audio.js`). The recommender is unchanged: it still uses only the 7 audio descriptors, now taken from Spotify's audio features. These are the successor of the Echonest features FMA used, with the same definitions and 0–1 scales. Yambda and Study 1 are not affected.
 
 **Build the pool** (`scripts/build_pop_pool.py`, see its docstring for all options):
 
